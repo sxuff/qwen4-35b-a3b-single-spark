@@ -1,0 +1,20 @@
+[Unit]
+Description=Qwen4-35B-A3B Single-Spark Optimized HyperFlare + DFlash2 Server
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/hillclimb/qwen4-35b-opt
+Environment=FLARE_PREFILL_PRIORITY=16
+Environment=FLARE_COLD_CHECKPOINT_PRIOR=1
+Environment=FLARE_SPEC_WIDTH_BY_BATCH=8:3
+Environment=FLARE_DFLASH2_PATH=%h/hillclimb/qwen4-35b-opt/models/Qwen4-35B-A3B-Dflash2
+LimitMEMLOCK=infinity
+ExecStart=%h/hillclimb/qwen4-35b-opt/run.sh serve
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,58 @@
+{
+  "qa_passed": 5,
+  "qa_total": 5,
+  "qa": [
+    {
+      "name": "gsm8k_eggs",
+      "expected": "18",
+      "ok": true,
+      "tokens": 79,
+      "tok_s": 85.0,
+      "tail": "16 eggs \u2212 3 (breakfast) \u2212 4 (muffins) = 9 eggs sold\n9 \u00d7 $2 = $18\n\n18"
+    },
+    {
+      "name": "math_mod",
+      "expected": "2",
+      "ok": true,
+      "tokens": 231,
+      "tok_s": 114.2,
+      "tail": "nt:**\n\n100 = 3(33) + 1\n\n**Apply it:**\n\n2\u00b9\u2070\u2070 = (2\u00b3)\u00b3\u00b3 \u00b7 2\u00b9 \u2261 1\u00b3\u00b3 \u00b7 2 \u2261 2 (mod 7)\n\n**Final answer: 2**"
+    },
+    {
+      "name": "math_combo",
+      "expected": "48",
+      "ok": true,
+      "tokens": 196,
+      "tok_s": 99.6,
+      "tail": "r (B, A):\n\n$$2! = 2$$\n\n**Step 4: Multiply.**\n\n$$4! \\times 2! = 24 \\times 2 = 48$$\n\n## Answer\n\n**48**"
+    },
+    {
+      "name": "code_bug",
+      "expected": "165",
+      "ok": true,
+      "tokens": 414,
+      "tok_s": 132.3,
+      "tail": "n = 5$:\n\n$$\\frac{5 \\cdot 9 \\cdot 11}{3} = \\frac{495}{3} = 165 \\;\\checkmark$$\n\n## Answer\n\n```\n165\n```"
+    },
+    {
+      "name": "logic_seq",
+      "expected": "8",
+      "ok": true,
+      "tokens": 441,
+      "tok_s": 94.3,
+      "tail": "On day 8 the snail starts at 7 m, climbs 3 m, and reaches the top at 10 m \u2014 no more slipping.\n\n**8**"
+    }
+  ],
+  "needle_256k": {
+    "prompt_tokens": 280849,
+    "total_s": 59.64,
+    "eff_prefill_tok_s": 4709.1,
+    "hits": [
+      "ZEPHYR-9042",
+      "QUARTZ-6183",
+      "792.40"
+    ],
+    "pass": true,
+    "reply": "**Extracted audit values:**\n\n1. **Authorization code:** ZEPHYR-9042\n2. **Vault key identifier:** QUARTZ-6183\n3. **Reconciled budget total:** 792.40 million"
+  }
+}

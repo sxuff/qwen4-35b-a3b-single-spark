@@ -1,0 +1,4 @@
+[paths]
+# Replace with your local cache directory (or override via FLARE_CORE_CACHE)
+core_cache = "~/.cache/flare/qwen4-35b-cache"
+
