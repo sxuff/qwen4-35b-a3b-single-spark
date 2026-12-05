@@ -1,0 +1,110 @@
+{
+  "tag": "v2-a4tc-w83-extra",
+  "qa": [
+    {
+      "name": "code_bug",
+      "expect": "165",
+      "pass": true,
+      "content": "`range(1, 10, 2)` yields the odd numbers **1, 3, 5, 7, 9** (start 1, step 2, stop before 10).\n\nSquaring and adding:\n\n- 1\u00b2 = 1\n- 3\u00b2 = 9\n- 5\u00b2 = 25\n- 7\u00b2 = 49\n- 9\u00b2 = 81\n\n1 + 9 + 25 + 49 + 81 = **165**\n\n(Sanity check with the formula for the sum of squares of the first *n* odd numbers, n(4n\u00b2 \u2212 1)/3 with n = 5: 5\u00b799/3 = 165.)\n\n**Final answer: 165**",
+      "reasoning_len": 280,
+      "prompt_tokens": 57,
+      "completion_tokens": 342,
+      "ttft_s": 0.1415,
+      "wall_s": 2.4376,
+      "decode_tps": 148.9,
+      "e2e_tps": 140.3
+    },
+    {
+      "name": "math_mod",
+      "expect": "2",
+      "pass": true,
+      "content": "## Reasoning\n\n**Key fact:** 2\u00b3 = 8 \u2261 1 (mod 7), so powers of 2 repeat with period 3.\n\n**Reduce the exponent:** 100 = 3\u00b733 + 1\n\n**Compute:**\n$$2^{100} = (2^3)^{33} \\cdot 2^1 \\equiv 1^{33} \\cdot 2 \\equiv 2 \\pmod 7$$\n\n## Answer\n\n**2**",
+      "reasoning_len": 105,
+      "prompt_tokens": 42,
+      "completion_tokens": 182,
+      "ttft_s": 0.0897,
+      "wall_s": 1.2676,
+      "decode_tps": 154.5,
+      "e2e_tps": 143.6
+    },
+    {
+      "name": "math_combo",
+      "expect": "48",
+      "pass": true,
+      "content": "## Setting Up\n\nSince 2 specific books must stay together, treat them as a single unit.\n\n**Step 1: Count the units to arrange**\n\n- 1 \"block\" containing the 2 required books\n- 3 remaining individual books\n\nThat gives **4 units** to arrange on the shelf.\n\n**Step 2: Arrange the units**\n\n$$4! = 24$$\n\n**Step 3: Arrange the books inside the block**\n\nThe two books can be ordered in:\n\n$$2! = 2$$\n\n**Step 4: Multiply**\n\n$$4! \\times 2! = 24 \\times 2 = 48$$\n\n## Answer\n\n**48**",
+      "reasoning_len": 70,
+      "prompt_tokens": 50,
+      "completion_tokens": 184,
+      "ttft_s": 0.0928,
+      "wall_s": 1.4111,
+      "decode_tps": 139.6,
+      "e2e_tps": 130.4
+    },
+    {
+      "name": "logic_seq",
+      "expect": "8",
+      "pass": true,
+      "content": "## Setting Up\n\nEach full day-night cycle the snail gains a net **1 meter** (3 up, 2 down), but the key detail is that once it reaches the top *during* a day, it doesn't slip back.\n\n**Position at the start of each day:**\n\n| Day | Start of day | Climbs to | End of night |\n|-----|--------------|-------------------------|\n| 1 | 0 | 3 | 1 |\n| 2 | 1 | 4 | 2 |\n| 3 | 2 | 5 | 3 |\n| 4 | 3 | 6 | 4 |\n| 5 | 4 | 7 | 5 |\n| 6 | 5 | 8 | 6 |\n| 7 | 6 | 9 | 7 |\n| 8 | 7 | **10** \u2713 | \u2014 |\n\n## Reasoning\n\nAt the start of day $n$, the snail is at height $n-1$. During that day it reaches $n-1+3 = n+2$.\n\nSetting $n + 2 \\ge 10$ gives $n \\ge 8$.\n\nOn day 8 it starts at 7 meters, climbs 3 meters, and reaches exactly 10 meters \u2014 the top \u2014 before any slipping occurs.\n\n**Answer: 8**",
+      "reasoning_len": 321,
+      "prompt_tokens": 61,
+      "completion_tokens": 433,
+      "ttft_s": 0.0959,
+      "wall_s": 3.362,
+      "decode_tps": 132.6,
+      "e2e_tps": 128.8
+    },
+    {
+      "name": "gsm8k_eggs",
+      "expect": "18",
+      "pass": true,
+      "content": "## Working through it\n\n**Eggs laid per day:** 16\n\n**Eggs used:**\n- Breakfast: 3\n- Muffins: 4\n- Total used: 3 + 4 = 7\n\n**Eggs left to sell:** 16 \u2212 7 = 9\n\n**Money from selling:** 9 \u00d7 $2 = $18\n\n**Final answer: 18**",
+      "reasoning_len": 39,
+      "prompt_tokens": 73,
+      "completion_tokens": 118,
+      "ttft_s": 0.0996,
+      "wall_s": 0.8001,
+      "decode_tps": 168.4,
+      "e2e_tps": 147.5
+    }
+  ],
+  "needle_280k": {
+    "content": "Here are the three values extracted from the records:\n\n- **Vault calibration code:** QUARTZ-9142\n- **Auxiliary relay beacon:** TOPAZ-6038\n- **Baseline pressure reading:** 724.50 kPa",
+    "reasoning_len": 0,
+    "prompt_tokens": 275061,
+    "completion_tokens": 57,
+    "ttft_s": 56.3862,
+    "wall_s": 56.9364,
+    "decode_tps": 103.6,
+    "e2e_tps": 1.0,
+    "hits": [
+      "QUARTZ-9142",
+      "TOPAZ-6038",
+      "724.50"
+    ],
+    "prefill_tps": 4878.2
+  },
+  "live_1agent": {
+    "reasoning_len": 0,
+    "prompt_tokens": 102,
+    "completion_tokens": 850,
+    "ttft_s": 0.0745,
+    "wall_s": 6.4292,
+    "decode_tps": 133.8,
+    "e2e_tps": 132.2
+  },
+  "live_8agents": {
+    "total_tokens": 3680,
+    "wall_s": 13.57,
+    "aggregate_tps": 271.2,
+    "per_agent_tps": [
+      37.3,
+      43.5,
+      38.0,
+      38.4,
+      40.0,
+      42.1,
+      37.9,
+      36.4
+    ]
+  }
+}

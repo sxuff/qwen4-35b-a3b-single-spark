@@ -56,9 +56,9 @@ case "$cmd" in
       --speculative-method dflash2 \
       --mtp-draft-tokens 7 \
       --speculative-token-capacity 64 \
-      --force-moe-decode-a16 \
       --online-mxfp8 \
       --draft-head-quantization nvfp4 \
+      --autotune-effort default \
       "$@"
     ;;
 
