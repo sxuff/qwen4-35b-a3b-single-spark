@@ -1,1 +1,584 @@
-diff --git a/hyperflare_recipes/components/hyperconnection_combine.py b/hyperflare_recipes/components/hyperconnection_combine.pyindex fc38be8..c1cf682 100644--- a/hyperflare_recipes/components/hyperconnection_combine.py+++ b/hyperflare_recipes/components/hyperconnection_combine.py@@ -124,6 +124,89 @@ def _combine_norm_5x512(     tl.store(NORMALIZED + s_base + 2048 + k, (f4 * inv_rms * tl.load(GAIN + g_base + 2048 + k).to(tl.float32)).to(tl.bfloat16))  +@triton.autotune(configs=[_COMBINE_NORM_CONFIG], key=[])+@triton.jit(do_not_specialize=["INJ_STRIDE"])+def _combine_norm_4x512(+    STATE,+    BLOCK,+    PROJ_SHARED,+    SHARED_GATE,+    INJ,+    GAIN,+    COMBINED,+    NORMALIZED,+    INJ_STRIDE,+    EPS: tl.constexpr,+    H: tl.constexpr,+    S: tl.constexpr,+    EVICT_RES: tl.constexpr,+    FUSE_MLP: tl.constexpr,+):+    """Token-major 4-CTA-per-token combine_norm over four unmasked 512-element chunks (H=2048)."""+    pid = tl.program_id(0).to(tl.int64)+    tok = pid // S+    stream = pid % S+    k = tl.arange(0, 512)+    b_base = tok * H+    s_base = (tok * S + stream) * H+    g_base = stream * H++    logit = tl.load(INJ + tok * INJ_STRIDE + stream).to(tl.float32)+    scale = 2.0 * tl.sigmoid(logit * (1.0 / S))++    if FUSE_MLP:+        sg = tl.sigmoid(tl.load(SHARED_GATE + tok).to(tl.float32)).to(tl.bfloat16).to(tl.float32)+        b0 = (+            tl.load(BLOCK + b_base + k).to(tl.float32)+            + (tl.load(PROJ_SHARED + b_base + k).to(tl.float32) * sg).to(tl.bfloat16).to(tl.float32)+        ).to(tl.bfloat16).to(tl.float32)+        b1 = (+            tl.load(BLOCK + b_base + 512 + k).to(tl.float32)+            + (tl.load(PROJ_SHARED + b_base + 512 + k).to(tl.float32) * sg).to(tl.bfloat16).to(tl.float32)+        ).to(tl.bfloat16).to(tl.float32)+        b2 = (+            tl.load(BLOCK + b_base + 1024 + k).to(tl.float32)+            + (tl.load(PROJ_SHARED + b_base + 1024 + k).to(tl.float32) * sg).to(tl.bfloat16).to(tl.float32)+        ).to(tl.bfloat16).to(tl.float32)+        b3 = (+            tl.load(BLOCK + b_base + 1536 + k).to(tl.float32)+            + (tl.load(PROJ_SHARED + b_base + 1536 + k).to(tl.float32) * sg).to(tl.bfloat16).to(tl.float32)+        ).to(tl.bfloat16).to(tl.float32)+    else:+        b0 = tl.load(BLOCK + b_base + k).to(tl.float32)+        b1 = tl.load(BLOCK + b_base + 512 + k).to(tl.float32)+        b2 = tl.load(BLOCK + b_base + 1024 + k).to(tl.float32)+        b3 = tl.load(BLOCK + b_base + 1536 + k).to(tl.float32)++    if EVICT_RES:+        c0 = tl.fma(scale, b0, tl.load(STATE + s_base + k, eviction_policy="evict_first").to(tl.float32)).to(tl.bfloat16)+        c1 = tl.fma(scale, b1, tl.load(STATE + s_base + 512 + k, eviction_policy="evict_first").to(tl.float32)).to(tl.bfloat16)+        c2 = tl.fma(scale, b2, tl.load(STATE + s_base + 1024 + k, eviction_policy="evict_first").to(tl.float32)).to(tl.bfloat16)+        c3 = tl.fma(scale, b3, tl.load(STATE + s_base + 1536 + k, eviction_policy="evict_first").to(tl.float32)).to(tl.bfloat16)+        tl.store(COMBINED + s_base + k, c0, eviction_policy="evict_first")+        tl.store(COMBINED + s_base + 512 + k, c1, eviction_policy="evict_first")+        tl.store(COMBINED + s_base + 1024 + k, c2, eviction_policy="evict_first")+        tl.store(COMBINED + s_base + 1536 + k, c3, eviction_policy="evict_first")+    else:+        c0 = tl.fma(scale, b0, tl.load(STATE + s_base + k).to(tl.float32)).to(tl.bfloat16)+        c1 = tl.fma(scale, b1, tl.load(STATE + s_base + 512 + k).to(tl.float32)).to(tl.bfloat16)+        c2 = tl.fma(scale, b2, tl.load(STATE + s_base + 1024 + k).to(tl.float32)).to(tl.bfloat16)+        c3 = tl.fma(scale, b3, tl.load(STATE + s_base + 1536 + k).to(tl.float32)).to(tl.bfloat16)+        tl.store(COMBINED + s_base + k, c0)+        tl.store(COMBINED + s_base + 512 + k, c1)+        tl.store(COMBINED + s_base + 1024 + k, c2)+        tl.store(COMBINED + s_base + 1536 + k, c3)++    f0, f1, f2, f3 = c0.to(tl.float32), c1.to(tl.float32), c2.to(tl.float32), c3.to(tl.float32)+    sq = tl.sum(tl.fma(f3, f3, tl.fma(f2, f2, tl.fma(f1, f1, f0 * f0))), axis=0)+    inv_rms = tl.rsqrt(tl.fma(sq, 1.0 / H, EPS))++    tl.store(NORMALIZED + s_base + k, (f0 * inv_rms * tl.load(GAIN + g_base + k).to(tl.float32)).to(tl.bfloat16))+    tl.store(NORMALIZED + s_base + 512 + k, (f1 * inv_rms * tl.load(GAIN + g_base + 512 + k).to(tl.float32)).to(tl.bfloat16))+    tl.store(NORMALIZED + s_base + 1024 + k, (f2 * inv_rms * tl.load(GAIN + g_base + 1024 + k).to(tl.float32)).to(tl.bfloat16))+    tl.store(NORMALIZED + s_base + 1536 + k, (f3 * inv_rms * tl.load(GAIN + g_base + 1536 + k).to(tl.float32)).to(tl.bfloat16))++ def supports_triton_combine_norm(     tokens: int,     device: torch.device,@@ -132,17 +215,13 @@ def supports_triton_combine_norm(     streams: int = 4,     fuse_mlp: bool = False, ) -> bool:-    # 4 CTAs/token at 4 warps/CTA reaches full SM120 occupancy at 64 tokens (256 CTAs);-    # below 64 tokens tuned b12x _PackedCombineNorm (10 warps/CTA) + Inductor add wins,-    # and without MLP fusion b12x remains competitive when L2-hot below 1024 tokens.+    if device.type != "cuda" or streams != 4 or hidden not in (2048, 2560):+        return False+    cap = torch.cuda.get_device_capability(device)+    if cap == (12, 1) and hidden == 2048:+        return tokens >= 1     min_tokens = 64 if fuse_mlp else 1024-    return (-        device.type == "cuda"-        and torch.cuda.get_device_capability(device) == (12, 0)-        and hidden == 2560-        and streams == 4-        and tokens >= min_tokens-    )+    return cap == (12, 0) and tokens >= min_tokens   def warmup_combine_norm(@@ -159,11 +238,15 @@ def warmup_combine_norm(     if injection_logits.stride(1) != 1:         raise ValueError("combine_norm requires row-contiguous injection logits")     tokens = state.shape[0]+    hidden = block_output.shape[1]+    if hidden not in (2048, 2560):+        raise ValueError(f"combine_norm supports hidden 2048 or 2560, got {hidden}")+    kernel = _combine_norm_4x512 if hidden == 2048 else _combine_norm_5x512     evict_res = 2048 < tokens <= 4096     grid = (tokens * 4, 1, 1)     options = {         "EPS": float(eps),-        "H": 2560,+        "H": hidden,         "S": 4,         "EVICT_RES": evict_res,         "FUSE_MLP": bool(fuse_mlp),@@ -171,7 +254,7 @@ def warmup_combine_norm(     }     shared_gate = torch.zeros((tokens, 1), dtype=state.dtype, device=state.device)     warmup_triton(-        _combine_norm_5x512.fn,+        kernel.fn,         (             state,             block_output,@@ -205,18 +288,21 @@ def launch_combine_norm(     if grid[0] <= 0 or grid[0] % 4 != 0:         raise ValueError(f"combine_norm requires a positive multiple-of-4 grid, got {grid[0]}")     expected_tokens = grid[0] // 4-    if state.shape != (expected_tokens, 10240) or state.dtype != torch.bfloat16 or not state.is_contiguous():+    hidden = options["H"]+    residual_width = 4 * hidden+    kernel = _combine_norm_4x512 if hidden == 2048 else _combine_norm_5x512+    if state.shape != (expected_tokens, residual_width) or state.dtype != torch.bfloat16 or not state.is_contiguous():         raise ValueError(-            f"combine_norm requires contiguous BF16 [{expected_tokens}, 10240] state, "+            f"combine_norm requires contiguous BF16 [{expected_tokens}, {residual_width}] state, "             f"got {tuple(state.shape)} {state.dtype}"         )     if (-        block_output.shape != (expected_tokens, 2560)+        block_output.shape != (expected_tokens, hidden)         or block_output.dtype != torch.bfloat16         or not block_output.is_contiguous()     ):         raise ValueError(-            f"combine_norm requires contiguous BF16 [{expected_tokens}, 2560] block_output, "+            f"combine_norm requires contiguous BF16 [{expected_tokens}, {hidden}] block_output, "             f"got {tuple(block_output.shape)} {block_output.dtype}"         )     if (@@ -229,9 +315,9 @@ def launch_combine_norm(             f"combine_norm requires row-contiguous BF16 [{expected_tokens}, 4] injection logits, "             f"got {tuple(injection_logits.shape)} {injection_logits.dtype}"         )-    if norm_gain.shape != (10240,) or norm_gain.dtype != torch.float32 or not norm_gain.is_contiguous():+    if norm_gain.shape != (residual_width,) or norm_gain.dtype != torch.float32 or not norm_gain.is_contiguous():         raise ValueError(-            f"combine_norm requires contiguous FP32 [10240] norm_gain, got {tuple(norm_gain.shape)} {norm_gain.dtype}"+            f"combine_norm requires contiguous FP32 [{residual_width}] norm_gain, got {tuple(norm_gain.shape)} {norm_gain.dtype}"         )     if options["FUSE_MLP"]:         if shared_projected is None or shared_gate is None:@@ -242,7 +328,7 @@ def launch_combine_norm(             or not shared_projected.is_contiguous()         ):             raise ValueError(-                f"fused MLP combine_norm requires contiguous BF16 [{expected_tokens}, 2560] shared_projected"+                f"fused MLP combine_norm requires contiguous BF16 [{expected_tokens}, {hidden}] shared_projected"             )         if (             shared_gate.shape != (expected_tokens, 1)@@ -254,7 +340,7 @@ def launch_combine_norm(     normalized = torch.empty_like(state)     proj = block_output if shared_projected is None else shared_projected     gate = injection_logits if shared_gate is None else shared_gate-    torch.library.wrap_triton(_combine_norm_5x512)[grid](+    torch.library.wrap_triton(kernel)[grid](         state,         block_output,         proj,diff --git a/hyperflare_recipes/components/hyperconnection_gate.py b/hyperflare_recipes/components/hyperconnection_gate.pyindex c4b2e66..26a596e 100644--- a/hyperflare_recipes/components/hyperconnection_gate.py+++ b/hyperflare_recipes/components/hyperconnection_gate.py@@ -100,7 +100,7 @@ def _hc_gate_bptr_4acc(   def _is_sm120(device: torch.device) -> bool:-    return device.type == "cuda" and torch.cuda.get_device_capability(device) == (12, 0)+    return device.type == "cuda" and torch.cuda.get_device_capability(device) in ((12, 0), (12, 1))   class PreparedHyperconnectionGate:@@ -118,12 +118,14 @@ class PreparedHyperconnectionGate:         self._grid = None         self._options = None +        cap = torch.cuda.get_device_capability(source.device) if source.device.type == "cuda" else (0, 0)+        min_rows = 1 if (cap == (12, 1) and rank == 256) else 64         triton_eligible = (             allow_triton_gate             and _is_sm120(source.device)             and streams == 4-            and rank == 320-            and rows >= 64+            and rank in (256, 320)+            and rows >= min_rows             and hidden % 32 == 0             and tuple(weight.shape) == (streams * hidden, rank)             and source.dtype == torch.bfloat16@@ -137,7 +139,7 @@ class PreparedHyperconnectionGate:         )         if triton_eligible:             self.implementation = "triton_bptr_4acc"-            bm = 128 if rows >= 512 else 64+            bm = 128 if rows >= 512 else (64 if rows >= 64 else 16)             bh, bk = 32, 32             self._grid = (triton.cdiv(rows, bm) * triton.cdiv(hidden, bh), 1, 1)             self._options = {diff --git a/hyperflare_recipes/recipes/qwen38/ple.py b/hyperflare_recipes/recipes/qwen38/ple.pyindex 0993665..b6f7b84 100644--- a/hyperflare_recipes/recipes/qwen38/ple.py+++ b/hyperflare_recipes/recipes/qwen38/ple.py@@ -47,10 +47,10 @@ def _supports_fused_ple_triton( ) -> bool:     return (         allow_fused_triton-        and hidden_size == 2560+        and hidden_size in (2048, 2560)         and mode == "prefill"         and device.type == "cuda"-        and torch.cuda.get_device_capability(device) == (12, 0)+        and torch.cuda.get_device_capability(device) in ((12, 0), (12, 1))         and 0 < sequences <= _PLE_MAX_INLINE_SEQS     ) @@ -326,6 +326,235 @@ def _ple_combine_output_5x512(         tl.store(NEXT_NORM + s_base + 2048 + k, (f4 * inv * tl.load(NORM_GAIN + g_base + 2048 + k)).to(tl.bfloat16))  +++@triton.autotune(configs=[_PLE_KERNEL_CONFIG], key=[])+@triton.jit+def _ple_gate_norm_4x512(+    KEY,+    VALUE,+    SOURCE,+    W_KEY,+    W_QUERY,+    W_CONV,+    Q_START,+    CONV_SLOTS,+    NUM_SEQS,+    NUM_TOKENS,+    SIG_GATE,+    NORMALIZED,+    EPS_K: tl.constexpr,+    EPS_Q: tl.constexpr,+    EPS_C: tl.constexpr,+    MAX_SEQS: tl.constexpr,+    SEQ_BLOCK: tl.constexpr,+    EVICT_IO: tl.constexpr,+):+    """Fused PLE group-RMSNorm (key/query), BF16 dot-gate, value gating, conv-norm, and live mask for H=2048."""+    pid = tl.program_id(0).to(tl.int64)+    tok = pid // 4+    stream = pid % 4+    k = tl.arange(0, 512)+    s_base = (tok * 4 + stream) * 2048+    g_base = stream * 2048++    num_seqs = tl.load(NUM_SEQS)+    num_tokens = tl.load(NUM_TOKENS)+    tok_i32 = tok.to(tl.int32)+    if MAX_SEQS == 1:+        start0 = tl.load(Q_START)+        end0 = tl.load(Q_START + 1)+        slot0 = tl.load(CONV_SLOTS)+        is_live = (+            (tok_i32 >= start0)+            & (tok_i32 < end0)+            & (num_seqs > 0)+            & (slot0 >= 0)+            & (tok_i32 < num_tokens)+        )+    else:+        s = tl.arange(0, SEQ_BLOCK)+        sm = s < MAX_SEQS+        starts = tl.load(Q_START + s, mask=sm, other=0)+        ends = tl.load(Q_START + s + 1, mask=sm, other=0)+        slots = tl.load(CONV_SLOTS + s, mask=sm, other=-1)+        is_live = tl.sum(+            (+                (tok_i32 >= starts)+                & (tok_i32 < ends)+                & (s < num_seqs)+                & (slots >= 0)+                & (tok_i32 < num_tokens)+                & sm+            ).to(tl.int32),+            axis=0,+        ) > 0++    if not is_live:+        tl.store(SIG_GATE + tok * 4 + stream, tl.full((), -1.0, dtype=tl.bfloat16))+        z = tl.zeros((512,), dtype=tl.bfloat16)+        tl.store(NORMALIZED + s_base + k, z)+        tl.store(NORMALIZED + s_base + 512 + k, z)+        tl.store(NORMALIZED + s_base + 1024 + k, z)+        tl.store(NORMALIZED + s_base + 1536 + k, z)+        return++    if EVICT_IO:+        k0 = tl.load(KEY + s_base + k, eviction_policy="evict_first").to(tl.float32)+        k1 = tl.load(KEY + s_base + 512 + k, eviction_policy="evict_first").to(tl.float32)+        k2 = tl.load(KEY + s_base + 1024 + k, eviction_policy="evict_first").to(tl.float32)+        k3 = tl.load(KEY + s_base + 1536 + k, eviction_policy="evict_first").to(tl.float32)+    else:+        k0 = tl.load(KEY + s_base + k).to(tl.float32)+        k1 = tl.load(KEY + s_base + 512 + k).to(tl.float32)+        k2 = tl.load(KEY + s_base + 1024 + k).to(tl.float32)+        k3 = tl.load(KEY + s_base + 1536 + k).to(tl.float32)+    sq_k = tl.sum(tl.fma(k3, k3, tl.fma(k2, k2, tl.fma(k1, k1, k0 * k0))), axis=0)+    inv_k = tl.rsqrt(tl.fma(sq_k, 1.0 / 2048.0, EPS_K))+    kn0 = (k0 * inv_k * tl.load(W_KEY + g_base + k)).to(tl.bfloat16).to(tl.float32)+    kn1 = (k1 * inv_k * tl.load(W_KEY + g_base + 512 + k)).to(tl.bfloat16).to(tl.float32)+    kn2 = (k2 * inv_k * tl.load(W_KEY + g_base + 1024 + k)).to(tl.bfloat16).to(tl.float32)+    kn3 = (k3 * inv_k * tl.load(W_KEY + g_base + 1536 + k)).to(tl.bfloat16).to(tl.float32)++    if EVICT_IO:+        q0 = tl.load(SOURCE + s_base + k, eviction_policy="evict_first").to(tl.float32)+        q1 = tl.load(SOURCE + s_base + 512 + k, eviction_policy="evict_first").to(tl.float32)+        q2 = tl.load(SOURCE + s_base + 1024 + k, eviction_policy="evict_first").to(tl.float32)+        q3 = tl.load(SOURCE + s_base + 1536 + k, eviction_policy="evict_first").to(tl.float32)+    else:+        q0 = tl.load(SOURCE + s_base + k).to(tl.float32)+        q1 = tl.load(SOURCE + s_base + 512 + k).to(tl.float32)+        q2 = tl.load(SOURCE + s_base + 1024 + k).to(tl.float32)+        q3 = tl.load(SOURCE + s_base + 1536 + k).to(tl.float32)+    sq_q = tl.sum(tl.fma(q3, q3, tl.fma(q2, q2, tl.fma(q1, q1, q0 * q0))), axis=0)+    inv_q = tl.rsqrt(tl.fma(sq_q, 1.0 / 2048.0, EPS_Q))+    qn0 = (q0 * inv_q * tl.load(W_QUERY + g_base + k)).to(tl.bfloat16).to(tl.float32)+    qn1 = (q1 * inv_q * tl.load(W_QUERY + g_base + 512 + k)).to(tl.bfloat16).to(tl.float32)+    qn2 = (q2 * inv_q * tl.load(W_QUERY + g_base + 1024 + k)).to(tl.bfloat16).to(tl.float32)+    qn3 = (q3 * inv_q * tl.load(W_QUERY + g_base + 1536 + k)).to(tl.bfloat16).to(tl.float32)++    dot = tl.sum(+        (kn0 * qn0).to(tl.bfloat16).to(tl.float32)+        + (kn1 * qn1).to(tl.bfloat16).to(tl.float32)+        + (kn2 * qn2).to(tl.bfloat16).to(tl.float32)+        + (kn3 * qn3).to(tl.bfloat16).to(tl.float32),+        axis=0,+    ).to(tl.bfloat16).to(tl.float32)+    gate = (dot / 45.254833995939045).to(tl.bfloat16).to(tl.float32)+    is_nan = gate != gate+    sign = tl.where(is_nan, gate, tl.where(gate > 0.0, 1.0, tl.where(gate < 0.0, -1.0, 0.0)))+    clamped = tl.where(is_nan, gate, tl.maximum(tl.abs(gate), 1e-6)).to(tl.bfloat16).to(tl.float32)+    gate_s = (tl.sqrt(clamped).to(tl.bfloat16).to(tl.float32) * sign).to(tl.bfloat16).to(tl.float32)+    sig_bf16 = tl.sigmoid(gate_s).to(tl.bfloat16)+    tl.store(SIG_GATE + tok * 4 + stream, sig_bf16)+    sig = sig_bf16.to(tl.float32)++    val_base = tok * 2048+    g0 = (sig * tl.load(VALUE + val_base + k).to(tl.float32)).to(tl.bfloat16).to(tl.float32)+    g1 = (sig * tl.load(VALUE + val_base + 512 + k).to(tl.float32)).to(tl.bfloat16).to(tl.float32)+    g2 = (sig * tl.load(VALUE + val_base + 1024 + k).to(tl.float32)).to(tl.bfloat16).to(tl.float32)+    g3 = (sig * tl.load(VALUE + val_base + 1536 + k).to(tl.float32)).to(tl.bfloat16).to(tl.float32)++    sq_c = tl.sum(tl.fma(g3, g3, tl.fma(g2, g2, tl.fma(g1, g1, g0 * g0))), axis=0)+    inv_c = tl.rsqrt(tl.fma(sq_c, 1.0 / 2048.0, EPS_C))+    n0 = (g0 * inv_c * tl.load(W_CONV + g_base + k)).to(tl.bfloat16)+    n1 = (g1 * inv_c * tl.load(W_CONV + g_base + 512 + k)).to(tl.bfloat16)+    n2 = (g2 * inv_c * tl.load(W_CONV + g_base + 1024 + k)).to(tl.bfloat16)+    n3 = (g3 * inv_c * tl.load(W_CONV + g_base + 1536 + k)).to(tl.bfloat16)++    tl.store(NORMALIZED + s_base + k, n0)+    tl.store(NORMALIZED + s_base + 512 + k, n1)+    tl.store(NORMALIZED + s_base + 1024 + k, n2)+    tl.store(NORMALIZED + s_base + 1536 + k, n3)+++@triton.autotune(configs=[_PLE_KERNEL_CONFIG], key=[])+@triton.jit+def _ple_combine_output_4x512(+    RESIDUAL,+    CONVOLVED,+    VALUE,+    SIG_GATE,+    NORM_GAIN,+    OUT,+    NEXT_NORM,+    ADD_RESIDUAL: tl.constexpr,+    EMIT_NORM: tl.constexpr,+    NORM_EPS: tl.constexpr,+    EVICT_IO: tl.constexpr,+):+    """Combine rank-1 gated PLE values with short-conv output, optional residual add, and next norm for H=2048."""+    pid = tl.program_id(0).to(tl.int64)+    tok = pid // 4+    stream = pid % 4+    k = tl.arange(0, 512)+    s_base = (tok * 4 + stream) * 2048+    val_base = tok * 2048+    g_base = stream * 2048++    sig = tl.load(SIG_GATE + tok * 4 + stream).to(tl.float32)+    if sig != -1.0:+        g0 = (sig * tl.load(VALUE + val_base + k).to(tl.float32)).to(tl.bfloat16).to(tl.float32)+        g1 = (sig * tl.load(VALUE + val_base + 512 + k).to(tl.float32)).to(tl.bfloat16).to(tl.float32)+        g2 = (sig * tl.load(VALUE + val_base + 1024 + k).to(tl.float32)).to(tl.bfloat16).to(tl.float32)+        g3 = (sig * tl.load(VALUE + val_base + 1536 + k).to(tl.float32)).to(tl.bfloat16).to(tl.float32)+    else:+        g0 = tl.zeros((512,), dtype=tl.float32)+        g1 = tl.zeros((512,), dtype=tl.float32)+        g2 = tl.zeros((512,), dtype=tl.float32)+        g3 = tl.zeros((512,), dtype=tl.float32)++    if EVICT_IO:+        c0 = tl.load(CONVOLVED + s_base + k, eviction_policy="evict_first").to(tl.float32)+        c1 = tl.load(CONVOLVED + s_base + 512 + k, eviction_policy="evict_first").to(tl.float32)+        c2 = tl.load(CONVOLVED + s_base + 1024 + k, eviction_policy="evict_first").to(tl.float32)+        c3 = tl.load(CONVOLVED + s_base + 1536 + k, eviction_policy="evict_first").to(tl.float32)+    else:+        c0 = tl.load(CONVOLVED + s_base + k).to(tl.float32)+        c1 = tl.load(CONVOLVED + s_base + 512 + k).to(tl.float32)+        c2 = tl.load(CONVOLVED + s_base + 1024 + k).to(tl.float32)+        c3 = tl.load(CONVOLVED + s_base + 1536 + k).to(tl.float32)++    p0 = (g0 + c0).to(tl.bfloat16)+    p1 = (g1 + c1).to(tl.bfloat16)+    p2 = (g2 + c2).to(tl.bfloat16)+    p3 = (g3 + c3).to(tl.bfloat16)++    if ADD_RESIDUAL:+        if EVICT_IO:+            r0 = (tl.load(RESIDUAL + s_base + k, eviction_policy="evict_first").to(tl.float32) + p0.to(tl.float32)).to(tl.bfloat16)+            r1 = (tl.load(RESIDUAL + s_base + 512 + k, eviction_policy="evict_first").to(tl.float32) + p1.to(tl.float32)).to(tl.bfloat16)+            r2 = (tl.load(RESIDUAL + s_base + 1024 + k, eviction_policy="evict_first").to(tl.float32) + p2.to(tl.float32)).to(tl.bfloat16)+            r3 = (tl.load(RESIDUAL + s_base + 1536 + k, eviction_policy="evict_first").to(tl.float32) + p3.to(tl.float32)).to(tl.bfloat16)+        else:+            r0 = (tl.load(RESIDUAL + s_base + k).to(tl.float32) + p0.to(tl.float32)).to(tl.bfloat16)+            r1 = (tl.load(RESIDUAL + s_base + 512 + k).to(tl.float32) + p1.to(tl.float32)).to(tl.bfloat16)+            r2 = (tl.load(RESIDUAL + s_base + 1024 + k).to(tl.float32) + p2.to(tl.float32)).to(tl.bfloat16)+            r3 = (tl.load(RESIDUAL + s_base + 1536 + k).to(tl.float32) + p3.to(tl.float32)).to(tl.bfloat16)+    else:+        r0, r1, r2, r3 = p0, p1, p2, p3++    if EVICT_IO:+        tl.store(OUT + s_base + k, r0, eviction_policy="evict_first")+        tl.store(OUT + s_base + 512 + k, r1, eviction_policy="evict_first")+        tl.store(OUT + s_base + 1024 + k, r2, eviction_policy="evict_first")+        tl.store(OUT + s_base + 1536 + k, r3, eviction_policy="evict_first")+    else:+        tl.store(OUT + s_base + k, r0)+        tl.store(OUT + s_base + 512 + k, r1)+        tl.store(OUT + s_base + 1024 + k, r2)+        tl.store(OUT + s_base + 1536 + k, r3)++    if EMIT_NORM:+        f0, f1, f2, f3 = r0.to(tl.float32), r1.to(tl.float32), r2.to(tl.float32), r3.to(tl.float32)+        sq = tl.sum(tl.fma(f3, f3, tl.fma(f2, f2, tl.fma(f1, f1, f0 * f0))), axis=0)+        inv = tl.rsqrt(tl.fma(sq, 1.0 / 2048.0, NORM_EPS))+        tl.store(NEXT_NORM + s_base + k, (f0 * inv * tl.load(NORM_GAIN + g_base + k)).to(tl.bfloat16))+        tl.store(NEXT_NORM + s_base + 512 + k, (f1 * inv * tl.load(NORM_GAIN + g_base + 512 + k)).to(tl.bfloat16))+        tl.store(NEXT_NORM + s_base + 1024 + k, (f2 * inv * tl.load(NORM_GAIN + g_base + 1024 + k)).to(tl.bfloat16))+        tl.store(NEXT_NORM + s_base + 1536 + k, (f3 * inv * tl.load(NORM_GAIN + g_base + 1536 + k)).to(tl.bfloat16))++ def _supports_advisory_prefetch() -> bool:     from ignition.components.ngram_delivery import PreparedPLELookup @@ -852,12 +1081,14 @@ class PreparedPLE:                 "enable_fp_fusion": False,             }             sig_gate = torch.empty((self.tokens, 4), dtype=torch.bfloat16, device=self.device)+            gate_kernel = _ple_gate_norm_4x512 if self.hidden_size == 2048 else _ple_gate_norm_5x512+            combine_kernel = _ple_combine_output_4x512 if self.hidden_size == 2048 else _ple_combine_output_5x512             warmup_triton(-                _ple_gate_norm_5x512.fn,+                gate_kernel.fn,                 (                     scratch.key,                     scratch.value,-                    source.view(self.tokens, 10240),+                    source.view(self.tokens, self.residual_width),                     self._w_key,                     self._w_query,                     self._w_conv,@@ -875,9 +1106,9 @@ class PreparedPLE:             )             for add_residual in (False, True):                 warmup_triton(-                    _ple_combine_output_5x512.fn,+                    combine_kernel.fn,                     (-                        source.view(self.tokens, 10240),+                        source.view(self.tokens, self.residual_width),                         scratch.convolved,                         scratch.value,                         sig_gate,@@ -902,10 +1133,11 @@ class PreparedPLE:         self._next_norm_gain = norm_gain         self._next_norm_eps = float(eps)         sig_gate = torch.empty((self.tokens, 4), dtype=torch.bfloat16, device=self.device)+        combine_kernel = _ple_combine_output_4x512 if self.hidden_size == 2048 else _ple_combine_output_5x512         warmup_triton(-            _ple_combine_output_5x512.fn,+            combine_kernel.fn,             (-                self.source.view(self.tokens, 10240),+                self.source.view(self.tokens, self.residual_width),                 self.scratch.convolved,                 self.scratch.value,                 sig_gate,@@ -1017,10 +1249,11 @@ class PreparedPLE:         embedding = self.embedding_lookup(source, metadata)         key_raw = self.key_projection(embedding)         value = self.value_projection(embedding)-        src_flat = source.view(self.tokens, 10240)+        src_flat = source.view(self.tokens, self.residual_width)         sig_gate = torch.empty((self.tokens, 4), dtype=torch.bfloat16, device=source.device)-        normalized = torch.empty((self.tokens, 10240), dtype=torch.bfloat16, device=source.device)-        torch.library.wrap_triton(_ple_gate_norm_5x512)[self._ple_grid](+        normalized = torch.empty((self.tokens, self.residual_width), dtype=torch.bfloat16, device=source.device)+        gate_kernel = _ple_gate_norm_4x512 if self.hidden_size == 2048 else _ple_gate_norm_5x512+        torch.library.wrap_triton(gate_kernel)[self._ple_grid](             key_raw,             value,             src_flat,@@ -1036,16 +1269,17 @@ class PreparedPLE:             **self._gate_options,         )         convolved = self._run_convolve(normalized, metadata, partitions)-        out = torch.empty((self.tokens, 10240), dtype=torch.bfloat16, device=source.device)+        out = torch.empty((self.tokens, self.residual_width), dtype=torch.bfloat16, device=source.device)         if emit_norm:-            next_norm = torch.empty((self.tokens, 10240), dtype=torch.bfloat16, device=source.device)+            next_norm = torch.empty((self.tokens, self.residual_width), dtype=torch.bfloat16, device=source.device)             gain = self._next_norm_gain             norm_eps = self._next_norm_eps         else:             next_norm = torch.empty((1,), dtype=torch.bfloat16, device=source.device)             gain = self._w_conv             norm_eps = 0.0-        torch.library.wrap_triton(_ple_combine_output_5x512)[self._ple_grid](+        combine_kernel = _ple_combine_output_4x512 if self.hidden_size == 2048 else _ple_combine_output_5x512+        torch.library.wrap_triton(combine_kernel)[self._ple_grid](             src_flat,             convolved,             value,diff --git a/hyperflare_recipes/recipes/qwen38/recipe.py b/hyperflare_recipes/recipes/qwen38/recipe.pyindex a9988cf..e75dc30 100644--- a/hyperflare_recipes/recipes/qwen38/recipe.py+++ b/hyperflare_recipes/recipes/qwen38/recipe.py@@ -353,7 +353,7 @@ QWEN4_35B_RECIPE = Recipe(     sampling_defaults=SamplingDefaults(         temperature=1., top_p=.95, top_k=20,         ranges={"temperature": SamplingRange(.7, 1.), "top_p": SamplingRange(.8, .95),-                "presence_penalty": SamplingRange(0., 2.)},+                "top_k": SamplingRange(1, 20), "presence_penalty": SamplingRange(0., 2.)},     ),     checkpoints=(         Checkpoint(
+diff --git a/hyperflare_recipes/components/hyperconnection_combine.py b/hyperflare_recipes/components/hyperconnection_combine.py
+index fc38be8..c1cf682 100644
+--- a/hyperflare_recipes/components/hyperconnection_combine.py
++++ b/hyperflare_recipes/components/hyperconnection_combine.py
+@@ -124,6 +124,89 @@ def _combine_norm_5x512(
+     tl.store(NORMALIZED + s_base + 2048 + k, (f4 * inv_rms * tl.load(GAIN + g_base + 2048 + k).to(tl.float32)).to(tl.bfloat16))
+ 
+ 
++@triton.autotune(configs=[_COMBINE_NORM_CONFIG], key=[])
++@triton.jit(do_not_specialize=["INJ_STRIDE"])
++def _combine_norm_4x512(
++    STATE,
++    BLOCK,
++    PROJ_SHARED,
++    SHARED_GATE,
++    INJ,
++    GAIN,
++    COMBINED,
++    NORMALIZED,
++    INJ_STRIDE,
++    EPS: tl.constexpr,
++    H: tl.constexpr,
++    S: tl.constexpr,
++    EVICT_RES: tl.constexpr,
++    FUSE_MLP: tl.constexpr,
++):
++    """Token-major 4-CTA-per-token combine_norm over four unmasked 512-element chunks (H=2048)."""
++    pid = tl.program_id(0).to(tl.int64)
++    tok = pid // S
++    stream = pid % S
++    k = tl.arange(0, 512)
++    b_base = tok * H
++    s_base = (tok * S + stream) * H
++    g_base = stream * H
++
++    logit = tl.load(INJ + tok * INJ_STRIDE + stream).to(tl.float32)
++    scale = 2.0 * tl.sigmoid(logit * (1.0 / S))
++
++    if FUSE_MLP:
++        sg = tl.sigmoid(tl.load(SHARED_GATE + tok).to(tl.float32)).to(tl.bfloat16).to(tl.float32)
++        b0 = (
++            tl.load(BLOCK + b_base + k).to(tl.float32)
++            + (tl.load(PROJ_SHARED + b_base + k).to(tl.float32) * sg).to(tl.bfloat16).to(tl.float32)
++        ).to(tl.bfloat16).to(tl.float32)
++        b1 = (
++            tl.load(BLOCK + b_base + 512 + k).to(tl.float32)
++            + (tl.load(PROJ_SHARED + b_base + 512 + k).to(tl.float32) * sg).to(tl.bfloat16).to(tl.float32)
++        ).to(tl.bfloat16).to(tl.float32)
++        b2 = (
++            tl.load(BLOCK + b_base + 1024 + k).to(tl.float32)
++            + (tl.load(PROJ_SHARED + b_base + 1024 + k).to(tl.float32) * sg).to(tl.bfloat16).to(tl.float32)
++        ).to(tl.bfloat16).to(tl.float32)
++        b3 = (
++            tl.load(BLOCK + b_base + 1536 + k).to(tl.float32)
++            + (tl.load(PROJ_SHARED + b_base + 1536 + k).to(tl.float32) * sg).to(tl.bfloat16).to(tl.float32)
++        ).to(tl.bfloat16).to(tl.float32)
++    else:
++        b0 = tl.load(BLOCK + b_base + k).to(tl.float32)
++        b1 = tl.load(BLOCK + b_base + 512 + k).to(tl.float32)
++        b2 = tl.load(BLOCK + b_base + 1024 + k).to(tl.float32)
++        b3 = tl.load(BLOCK + b_base + 1536 + k).to(tl.float32)
++
++    if EVICT_RES:
++        c0 = tl.fma(scale, b0, tl.load(STATE + s_base + k, eviction_policy="evict_first").to(tl.float32)).to(tl.bfloat16)
++        c1 = tl.fma(scale, b1, tl.load(STATE + s_base + 512 + k, eviction_policy="evict_first").to(tl.float32)).to(tl.bfloat16)
++        c2 = tl.fma(scale, b2, tl.load(STATE + s_base + 1024 + k, eviction_policy="evict_first").to(tl.float32)).to(tl.bfloat16)
++        c3 = tl.fma(scale, b3, tl.load(STATE + s_base + 1536 + k, eviction_policy="evict_first").to(tl.float32)).to(tl.bfloat16)
++        tl.store(COMBINED + s_base + k, c0, eviction_policy="evict_first")
++        tl.store(COMBINED + s_base + 512 + k, c1, eviction_policy="evict_first")
++        tl.store(COMBINED + s_base + 1024 + k, c2, eviction_policy="evict_first")
++        tl.store(COMBINED + s_base + 1536 + k, c3, eviction_policy="evict_first")
++    else:
++        c0 = tl.fma(scale, b0, tl.load(STATE + s_base + k).to(tl.float32)).to(tl.bfloat16)
++        c1 = tl.fma(scale, b1, tl.load(STATE + s_base + 512 + k).to(tl.float32)).to(tl.bfloat16)
++        c2 = tl.fma(scale, b2, tl.load(STATE + s_base + 1024 + k).to(tl.float32)).to(tl.bfloat16)
++        c3 = tl.fma(scale, b3, tl.load(STATE + s_base + 1536 + k).to(tl.float32)).to(tl.bfloat16)
++        tl.store(COMBINED + s_base + k, c0)
++        tl.store(COMBINED + s_base + 512 + k, c1)
++        tl.store(COMBINED + s_base + 1024 + k, c2)
++        tl.store(COMBINED + s_base + 1536 + k, c3)
++
++    f0, f1, f2, f3 = c0.to(tl.float32), c1.to(tl.float32), c2.to(tl.float32), c3.to(tl.float32)
++    sq = tl.sum(tl.fma(f3, f3, tl.fma(f2, f2, tl.fma(f1, f1, f0 * f0))), axis=0)
++    inv_rms = tl.rsqrt(tl.fma(sq, 1.0 / H, EPS))
++
++    tl.store(NORMALIZED + s_base + k, (f0 * inv_rms * tl.load(GAIN + g_base + k).to(tl.float32)).to(tl.bfloat16))
++    tl.store(NORMALIZED + s_base + 512 + k, (f1 * inv_rms * tl.load(GAIN + g_base + 512 + k).to(tl.float32)).to(tl.bfloat16))
++    tl.store(NORMALIZED + s_base + 1024 + k, (f2 * inv_rms * tl.load(GAIN + g_base + 1024 + k).to(tl.float32)).to(tl.bfloat16))
++    tl.store(NORMALIZED + s_base + 1536 + k, (f3 * inv_rms * tl.load(GAIN + g_base + 1536 + k).to(tl.float32)).to(tl.bfloat16))
++
++
+ def supports_triton_combine_norm(
+     tokens: int,
+     device: torch.device,
+@@ -132,17 +215,13 @@ def supports_triton_combine_norm(
+     streams: int = 4,
+     fuse_mlp: bool = False,
+ ) -> bool:
+-    # 4 CTAs/token at 4 warps/CTA reaches full SM120 occupancy at 64 tokens (256 CTAs);
+-    # below 64 tokens tuned b12x _PackedCombineNorm (10 warps/CTA) + Inductor add wins,
+-    # and without MLP fusion b12x remains competitive when L2-hot below 1024 tokens.
++    if device.type != "cuda" or streams != 4 or hidden not in (2048, 2560):
++        return False
++    cap = torch.cuda.get_device_capability(device)
++    if cap == (12, 1) and hidden == 2048:
++        return tokens >= 1
+     min_tokens = 64 if fuse_mlp else 1024
+-    return (
+-        device.type == "cuda"
+-        and torch.cuda.get_device_capability(device) == (12, 0)
+-        and hidden == 2560
+-        and streams == 4
+-        and tokens >= min_tokens
+-    )
++    return cap == (12, 0) and tokens >= min_tokens
+ 
+ 
+ def warmup_combine_norm(
+@@ -159,11 +238,15 @@ def warmup_combine_norm(
+     if injection_logits.stride(1) != 1:
+         raise ValueError("combine_norm requires row-contiguous injection logits")
+     tokens = state.shape[0]
++    hidden = block_output.shape[1]
++    if hidden not in (2048, 2560):
++        raise ValueError(f"combine_norm supports hidden 2048 or 2560, got {hidden}")
++    kernel = _combine_norm_4x512 if hidden == 2048 else _combine_norm_5x512
+     evict_res = 2048 < tokens <= 4096
+     grid = (tokens * 4, 1, 1)
+     options = {
+         "EPS": float(eps),
+-        "H": 2560,
++        "H": hidden,
+         "S": 4,
+         "EVICT_RES": evict_res,
+         "FUSE_MLP": bool(fuse_mlp),
+@@ -171,7 +254,7 @@ def warmup_combine_norm(
+     }
+     shared_gate = torch.zeros((tokens, 1), dtype=state.dtype, device=state.device)
+     warmup_triton(
+-        _combine_norm_5x512.fn,
++        kernel.fn,
+         (
+             state,
+             block_output,
+@@ -205,18 +288,21 @@ def launch_combine_norm(
+     if grid[0] <= 0 or grid[0] % 4 != 0:
+         raise ValueError(f"combine_norm requires a positive multiple-of-4 grid, got {grid[0]}")
+     expected_tokens = grid[0] // 4
+-    if state.shape != (expected_tokens, 10240) or state.dtype != torch.bfloat16 or not state.is_contiguous():
++    hidden = options["H"]
++    residual_width = 4 * hidden
++    kernel = _combine_norm_4x512 if hidden == 2048 else _combine_norm_5x512
++    if state.shape != (expected_tokens, residual_width) or state.dtype != torch.bfloat16 or not state.is_contiguous():
+         raise ValueError(
+-            f"combine_norm requires contiguous BF16 [{expected_tokens}, 10240] state, "
++            f"combine_norm requires contiguous BF16 [{expected_tokens}, {residual_width}] state, "
+             f"got {tuple(state.shape)} {state.dtype}"
+         )
+     if (
+-        block_output.shape != (expected_tokens, 2560)
++        block_output.shape != (expected_tokens, hidden)
+         or block_output.dtype != torch.bfloat16
+         or not block_output.is_contiguous()
+     ):
+         raise ValueError(
+-            f"combine_norm requires contiguous BF16 [{expected_tokens}, 2560] block_output, "
++            f"combine_norm requires contiguous BF16 [{expected_tokens}, {hidden}] block_output, "
+             f"got {tuple(block_output.shape)} {block_output.dtype}"
+         )
+     if (
+@@ -229,9 +315,9 @@ def launch_combine_norm(
+             f"combine_norm requires row-contiguous BF16 [{expected_tokens}, 4] injection logits, "
+             f"got {tuple(injection_logits.shape)} {injection_logits.dtype}"
+         )
+-    if norm_gain.shape != (10240,) or norm_gain.dtype != torch.float32 or not norm_gain.is_contiguous():
++    if norm_gain.shape != (residual_width,) or norm_gain.dtype != torch.float32 or not norm_gain.is_contiguous():
+         raise ValueError(
+-            f"combine_norm requires contiguous FP32 [10240] norm_gain, got {tuple(norm_gain.shape)} {norm_gain.dtype}"
++            f"combine_norm requires contiguous FP32 [{residual_width}] norm_gain, got {tuple(norm_gain.shape)} {norm_gain.dtype}"
+         )
+     if options["FUSE_MLP"]:
+         if shared_projected is None or shared_gate is None:
+@@ -242,7 +328,7 @@ def launch_combine_norm(
+             or not shared_projected.is_contiguous()
+         ):
+             raise ValueError(
+-                f"fused MLP combine_norm requires contiguous BF16 [{expected_tokens}, 2560] shared_projected"
++                f"fused MLP combine_norm requires contiguous BF16 [{expected_tokens}, {hidden}] shared_projected"
+             )
+         if (
+             shared_gate.shape != (expected_tokens, 1)
+@@ -254,7 +340,7 @@ def launch_combine_norm(
+     normalized = torch.empty_like(state)
+     proj = block_output if shared_projected is None else shared_projected
+     gate = injection_logits if shared_gate is None else shared_gate
+-    torch.library.wrap_triton(_combine_norm_5x512)[grid](
++    torch.library.wrap_triton(kernel)[grid](
+         state,
+         block_output,
+         proj,
+diff --git a/hyperflare_recipes/components/hyperconnection_gate.py b/hyperflare_recipes/components/hyperconnection_gate.py
+index c4b2e66..26a596e 100644
+--- a/hyperflare_recipes/components/hyperconnection_gate.py
++++ b/hyperflare_recipes/components/hyperconnection_gate.py
+@@ -100,7 +100,7 @@ def _hc_gate_bptr_4acc(
+ 
+ 
+ def _is_sm120(device: torch.device) -> bool:
+-    return device.type == "cuda" and torch.cuda.get_device_capability(device) == (12, 0)
++    return device.type == "cuda" and torch.cuda.get_device_capability(device) in ((12, 0), (12, 1))
+ 
+ 
+ class PreparedHyperconnectionGate:
+@@ -118,12 +118,14 @@ class PreparedHyperconnectionGate:
+         self._grid = None
+         self._options = None
+ 
++        cap = torch.cuda.get_device_capability(source.device) if source.device.type == "cuda" else (0, 0)
++        min_rows = 1 if (cap == (12, 1) and rank == 256) else 64
+         triton_eligible = (
+             allow_triton_gate
+             and _is_sm120(source.device)
+             and streams == 4
+-            and rank == 320
+-            and rows >= 64
++            and rank in (256, 320)
++            and rows >= min_rows
+             and hidden % 32 == 0
+             and tuple(weight.shape) == (streams * hidden, rank)
+             and source.dtype == torch.bfloat16
+@@ -137,7 +139,7 @@ class PreparedHyperconnectionGate:
+         )
+         if triton_eligible:
+             self.implementation = "triton_bptr_4acc"
+-            bm = 128 if rows >= 512 else 64
++            bm = 128 if rows >= 512 else (64 if rows >= 64 else 16)
+             bh, bk = 32, 32
+             self._grid = (triton.cdiv(rows, bm) * triton.cdiv(hidden, bh), 1, 1)
+             self._options = {
+diff --git a/hyperflare_recipes/recipes/qwen38/ple.py b/hyperflare_recipes/recipes/qwen38/ple.py
+index 0993665..b6f7b84 100644
+--- a/hyperflare_recipes/recipes/qwen38/ple.py
++++ b/hyperflare_recipes/recipes/qwen38/ple.py
+@@ -47,10 +47,10 @@ def _supports_fused_ple_triton(
+ ) -> bool:
+     return (
+         allow_fused_triton
+-        and hidden_size == 2560
++        and hidden_size in (2048, 2560)
+         and mode == "prefill"
+         and device.type == "cuda"
+-        and torch.cuda.get_device_capability(device) == (12, 0)
++        and torch.cuda.get_device_capability(device) in ((12, 0), (12, 1))
+         and 0 < sequences <= _PLE_MAX_INLINE_SEQS
+     )
+ 
+@@ -326,6 +326,235 @@ def _ple_combine_output_5x512(
+         tl.store(NEXT_NORM + s_base + 2048 + k, (f4 * inv * tl.load(NORM_GAIN + g_base + 2048 + k)).to(tl.bfloat16))
+ 
+ 
++
++
++@triton.autotune(configs=[_PLE_KERNEL_CONFIG], key=[])
++@triton.jit
++def _ple_gate_norm_4x512(
++    KEY,
++    VALUE,
++    SOURCE,
++    W_KEY,
++    W_QUERY,
++    W_CONV,
++    Q_START,
++    CONV_SLOTS,
++    NUM_SEQS,
++    NUM_TOKENS,
++    SIG_GATE,
++    NORMALIZED,
++    EPS_K: tl.constexpr,
++    EPS_Q: tl.constexpr,
++    EPS_C: tl.constexpr,
++    MAX_SEQS: tl.constexpr,
++    SEQ_BLOCK: tl.constexpr,
++    EVICT_IO: tl.constexpr,
++):
++    """Fused PLE group-RMSNorm (key/query), BF16 dot-gate, value gating, conv-norm, and live mask for H=2048."""
++    pid = tl.program_id(0).to(tl.int64)
++    tok = pid // 4
++    stream = pid % 4
++    k = tl.arange(0, 512)
++    s_base = (tok * 4 + stream) * 2048
++    g_base = stream * 2048
++
++    num_seqs = tl.load(NUM_SEQS)
++    num_tokens = tl.load(NUM_TOKENS)
++    tok_i32 = tok.to(tl.int32)
++    if MAX_SEQS == 1:
++        start0 = tl.load(Q_START)
++        end0 = tl.load(Q_START + 1)
++        slot0 = tl.load(CONV_SLOTS)
++        is_live = (
++            (tok_i32 >= start0)
++            & (tok_i32 < end0)
++            & (num_seqs > 0)
++            & (slot0 >= 0)
++            & (tok_i32 < num_tokens)
++        )
++    else:
++        s = tl.arange(0, SEQ_BLOCK)
++        sm = s < MAX_SEQS
++        starts = tl.load(Q_START + s, mask=sm, other=0)
++        ends = tl.load(Q_START + s + 1, mask=sm, other=0)
++        slots = tl.load(CONV_SLOTS + s, mask=sm, other=-1)
++        is_live = tl.sum(
++            (
++                (tok_i32 >= starts)
++                & (tok_i32 < ends)
++                & (s < num_seqs)
++                & (slots >= 0)
++                & (tok_i32 < num_tokens)
++                & sm
++            ).to(tl.int32),
++            axis=0,
++        ) > 0
++
++    if not is_live:
++        tl.store(SIG_GATE + tok * 4 + stream, tl.full((), -1.0, dtype=tl.bfloat16))
++        z = tl.zeros((512,), dtype=tl.bfloat16)
++        tl.store(NORMALIZED + s_base + k, z)
++        tl.store(NORMALIZED + s_base + 512 + k, z)
++        tl.store(NORMALIZED + s_base + 1024 + k, z)
++        tl.store(NORMALIZED + s_base + 1536 + k, z)
++        return
++
++    if EVICT_IO:
++        k0 = tl.load(KEY + s_base + k, eviction_policy="evict_first").to(tl.float32)
++        k1 = tl.load(KEY + s_base + 512 + k, eviction_policy="evict_first").to(tl.float32)
++        k2 = tl.load(KEY + s_base + 1024 + k, eviction_policy="evict_first").to(tl.float32)
++        k3 = tl.load(KEY + s_base + 1536 + k, eviction_policy="evict_first").to(tl.float32)
++    else:
++        k0 = tl.load(KEY + s_base + k).to(tl.float32)
++        k1 = tl.load(KEY + s_base + 512 + k).to(tl.float32)
++        k2 = tl.load(KEY + s_base + 1024 + k).to(tl.float32)
++        k3 = tl.load(KEY + s_base + 1536 + k).to(tl.float32)
++    sq_k = tl.sum(tl.fma(k3, k3, tl.fma(k2, k2, tl.fma(k1, k1, k0 * k0))), axis=0)
++    inv_k = tl.rsqrt(tl.fma(sq_k, 1.0 / 2048.0, EPS_K))
++    kn0 = (k0 * inv_k * tl.load(W_KEY + g_base + k)).to(tl.bfloat16).to(tl.float32)
++    kn1 = (k1 * inv_k * tl.load(W_KEY + g_base + 512 + k)).to(tl.bfloat16).to(tl.float32)
++    kn2 = (k2 * inv_k * tl.load(W_KEY + g_base + 1024 + k)).to(tl.bfloat16).to(tl.float32)
++    kn3 = (k3 * inv_k * tl.load(W_KEY + g_base + 1536 + k)).to(tl.bfloat16).to(tl.float32)
++
++    if EVICT_IO:
++        q0 = tl.load(SOURCE + s_base + k, eviction_policy="evict_first").to(tl.float32)
++        q1 = tl.load(SOURCE + s_base + 512 + k, eviction_policy="evict_first").to(tl.float32)
++        q2 = tl.load(SOURCE + s_base + 1024 + k, eviction_policy="evict_first").to(tl.float32)
++        q3 = tl.load(SOURCE + s_base + 1536 + k, eviction_policy="evict_first").to(tl.float32)
++    else:
++        q0 = tl.load(SOURCE + s_base + k).to(tl.float32)
++        q1 = tl.load(SOURCE + s_base + 512 + k).to(tl.float32)
++        q2 = tl.load(SOURCE + s_base + 1024 + k).to(tl.float32)
++        q3 = tl.load(SOURCE + s_base + 1536 + k).to(tl.float32)
++    sq_q = tl.sum(tl.fma(q3, q3, tl.fma(q2, q2, tl.fma(q1, q1, q0 * q0))), axis=0)
++    inv_q = tl.rsqrt(tl.fma(sq_q, 1.0 / 2048.0, EPS_Q))
++    qn0 = (q0 * inv_q * tl.load(W_QUERY + g_base + k)).to(tl.bfloat16).to(tl.float32)
++    qn1 = (q1 * inv_q * tl.load(W_QUERY + g_base + 512 + k)).to(tl.bfloat16).to(tl.float32)
++    qn2 = (q2 * inv_q * tl.load(W_QUERY + g_base + 1024 + k)).to(tl.bfloat16).to(tl.float32)
++    qn3 = (q3 * inv_q * tl.load(W_QUERY + g_base + 1536 + k)).to(tl.bfloat16).to(tl.float32)
++
++    dot = tl.sum(
++        (kn0 * qn0).to(tl.bfloat16).to(tl.float32)
++        + (kn1 * qn1).to(tl.bfloat16).to(tl.float32)
++        + (kn2 * qn2).to(tl.bfloat16).to(tl.float32)
++        + (kn3 * qn3).to(tl.bfloat16).to(tl.float32),
++        axis=0,
++    ).to(tl.bfloat16).to(tl.float32)
++    gate = (dot / 45.254833995939045).to(tl.bfloat16).to(tl.float32)
++    is_nan = gate != gate
++    sign = tl.where(is_nan, gate, tl.where(gate > 0.0, 1.0, tl.where(gate < 0.0, -1.0, 0.0)))
++    clamped = tl.where(is_nan, gate, tl.maximum(tl.abs(gate), 1e-6)).to(tl.bfloat16).to(tl.float32)
++    gate_s = (tl.sqrt(clamped).to(tl.bfloat16).to(tl.float32) * sign).to(tl.bfloat16).to(tl.float32)
++    sig_bf16 = tl.sigmoid(gate_s).to(tl.bfloat16)
++    tl.store(SIG_GATE + tok * 4 + stream, sig_bf16)
++    sig = sig_bf16.to(tl.float32)
++
++    val_base = tok * 2048
++    g0 = (sig * tl.load(VALUE + val_base + k).to(tl.float32)).to(tl.bfloat16).to(tl.float32)
++    g1 = (sig * tl.load(VALUE + val_base + 512 + k).to(tl.float32)).to(tl.bfloat16).to(tl.float32)
++    g2 = (sig * tl.load(VALUE + val_base + 1024 + k).to(tl.float32)).to(tl.bfloat16).to(tl.float32)
++    g3 = (sig * tl.load(VALUE + val_base + 1536 + k).to(tl.float32)).to(tl.bfloat16).to(tl.float32)
++
++    sq_c = tl.sum(tl.fma(g3, g3, tl.fma(g2, g2, tl.fma(g1, g1, g0 * g0))), axis=0)
++    inv_c = tl.rsqrt(tl.fma(sq_c, 1.0 / 2048.0, EPS_C))
++    n0 = (g0 * inv_c * tl.load(W_CONV + g_base + k)).to(tl.bfloat16)
++    n1 = (g1 * inv_c * tl.load(W_CONV + g_base + 512 + k)).to(tl.bfloat16)
++    n2 = (g2 * inv_c * tl.load(W_CONV + g_base + 1024 + k)).to(tl.bfloat16)
++    n3 = (g3 * inv_c * tl.load(W_CONV + g_base + 1536 + k)).to(tl.bfloat16)
++
++    tl.store(NORMALIZED + s_base + k, n0)
++    tl.store(NORMALIZED + s_base + 512 + k, n1)
++    tl.store(NORMALIZED + s_base + 1024 + k, n2)
++    tl.store(NORMALIZED + s_base + 1536 + k, n3)
++
++
++@triton.autotune(configs=[_PLE_KERNEL_CONFIG], key=[])
++@triton.jit
++def _ple_combine_output_4x512(
++    RESIDUAL,
++    CONVOLVED,
++    VALUE,
++    SIG_GATE,
++    NORM_GAIN,
++    OUT,
++    NEXT_NORM,
++    ADD_RESIDUAL: tl.constexpr,
++    EMIT_NORM: tl.constexpr,
++    NORM_EPS: tl.constexpr,
++    EVICT_IO: tl.constexpr,
++):
++    """Combine rank-1 gated PLE values with short-conv output, optional residual add, and next norm for H=2048."""
++    pid = tl.program_id(0).to(tl.int64)
++    tok = pid // 4
++    stream = pid % 4
++    k = tl.arange(0, 512)
++    s_base = (tok * 4 + stream) * 2048
++    val_base = tok * 2048
++    g_base = stream * 2048
++
++    sig = tl.load(SIG_GATE + tok * 4 + stream).to(tl.float32)
++    if sig != -1.0:
++        g0 = (sig * tl.load(VALUE + val_base + k).to(tl.float32)).to(tl.bfloat16).to(tl.float32)
++        g1 = (sig * tl.load(VALUE + val_base + 512 + k).to(tl.float32)).to(tl.bfloat16).to(tl.float32)
++        g2 = (sig * tl.load(VALUE + val_base + 1024 + k).to(tl.float32)).to(tl.bfloat16).to(tl.float32)
++        g3 = (sig * tl.load(VALUE + val_base + 1536 + k).to(tl.float32)).to(tl.bfloat16).to(tl.float32)
++    else:
++        g0 = tl.zeros((512,), dtype=tl.float32)
++        g1 = tl.zeros((512,), dtype=tl.float32)
++        g2 = tl.zeros((512,), dtype=tl.float32)
++        g3 = tl.zeros((512,), dtype=tl.float32)
++
++    if EVICT_IO:
++        c0 = tl.load(CONVOLVED + s_base + k, eviction_policy="evict_first").to(tl.float32)
++        c1 = tl.load(CONVOLVED + s_base + 512 + k, eviction_policy="evict_first").to(tl.float32)
++        c2 = tl.load(CONVOLVED + s_base + 1024 + k, eviction_policy="evict_first").to(tl.float32)
++        c3 = tl.load(CONVOLVED + s_base + 1536 + k, eviction_policy="evict_first").to(tl.float32)
++    else:
++        c0 = tl.load(CONVOLVED + s_base + k).to(tl.float32)
++        c1 = tl.load(CONVOLVED + s_base + 512 + k).to(tl.float32)
++        c2 = tl.load(CONVOLVED + s_base + 1024 + k).to(tl.float32)
++        c3 = tl.load(CONVOLVED + s_base + 1536 + k).to(tl.float32)
++
++    p0 = (g0 + c0).to(tl.bfloat16)
++    p1 = (g1 + c1).to(tl.bfloat16)
++    p2 = (g2 + c2).to(tl.bfloat16)
++    p3 = (g3 + c3).to(tl.bfloat16)
++
++    if ADD_RESIDUAL:
++        if EVICT_IO:
++            r0 = (tl.load(RESIDUAL + s_base + k, eviction_policy="evict_first").to(tl.float32) + p0.to(tl.float32)).to(tl.bfloat16)
++            r1 = (tl.load(RESIDUAL + s_base + 512 + k, eviction_policy="evict_first").to(tl.float32) + p1.to(tl.float32)).to(tl.bfloat16)
++            r2 = (tl.load(RESIDUAL + s_base + 1024 + k, eviction_policy="evict_first").to(tl.float32) + p2.to(tl.float32)).to(tl.bfloat16)
++            r3 = (tl.load(RESIDUAL + s_base + 1536 + k, eviction_policy="evict_first").to(tl.float32) + p3.to(tl.float32)).to(tl.bfloat16)
++        else:
++            r0 = (tl.load(RESIDUAL + s_base + k).to(tl.float32) + p0.to(tl.float32)).to(tl.bfloat16)
++            r1 = (tl.load(RESIDUAL + s_base + 512 + k).to(tl.float32) + p1.to(tl.float32)).to(tl.bfloat16)
++            r2 = (tl.load(RESIDUAL + s_base + 1024 + k).to(tl.float32) + p2.to(tl.float32)).to(tl.bfloat16)
++            r3 = (tl.load(RESIDUAL + s_base + 1536 + k).to(tl.float32) + p3.to(tl.float32)).to(tl.bfloat16)
++    else:
++        r0, r1, r2, r3 = p0, p1, p2, p3
++
++    if EVICT_IO:
++        tl.store(OUT + s_base + k, r0, eviction_policy="evict_first")
++        tl.store(OUT + s_base + 512 + k, r1, eviction_policy="evict_first")
++        tl.store(OUT + s_base + 1024 + k, r2, eviction_policy="evict_first")
++        tl.store(OUT + s_base + 1536 + k, r3, eviction_policy="evict_first")
++    else:
++        tl.store(OUT + s_base + k, r0)
++        tl.store(OUT + s_base + 512 + k, r1)
++        tl.store(OUT + s_base + 1024 + k, r2)
++        tl.store(OUT + s_base + 1536 + k, r3)
++
++    if EMIT_NORM:
++        f0, f1, f2, f3 = r0.to(tl.float32), r1.to(tl.float32), r2.to(tl.float32), r3.to(tl.float32)
++        sq = tl.sum(tl.fma(f3, f3, tl.fma(f2, f2, tl.fma(f1, f1, f0 * f0))), axis=0)
++        inv = tl.rsqrt(tl.fma(sq, 1.0 / 2048.0, NORM_EPS))
++        tl.store(NEXT_NORM + s_base + k, (f0 * inv * tl.load(NORM_GAIN + g_base + k)).to(tl.bfloat16))
++        tl.store(NEXT_NORM + s_base + 512 + k, (f1 * inv * tl.load(NORM_GAIN + g_base + 512 + k)).to(tl.bfloat16))
++        tl.store(NEXT_NORM + s_base + 1024 + k, (f2 * inv * tl.load(NORM_GAIN + g_base + 1024 + k)).to(tl.bfloat16))
++        tl.store(NEXT_NORM + s_base + 1536 + k, (f3 * inv * tl.load(NORM_GAIN + g_base + 1536 + k)).to(tl.bfloat16))
++
++
+ def _supports_advisory_prefetch() -> bool:
+     from ignition.components.ngram_delivery import PreparedPLELookup
+ 
+@@ -852,12 +1081,14 @@ class PreparedPLE:
+                 "enable_fp_fusion": False,
+             }
+             sig_gate = torch.empty((self.tokens, 4), dtype=torch.bfloat16, device=self.device)
++            gate_kernel = _ple_gate_norm_4x512 if self.hidden_size == 2048 else _ple_gate_norm_5x512
++            combine_kernel = _ple_combine_output_4x512 if self.hidden_size == 2048 else _ple_combine_output_5x512
+             warmup_triton(
+-                _ple_gate_norm_5x512.fn,
++                gate_kernel.fn,
+                 (
+                     scratch.key,
+                     scratch.value,
+-                    source.view(self.tokens, 10240),
++                    source.view(self.tokens, self.residual_width),
+                     self._w_key,
+                     self._w_query,
+                     self._w_conv,
+@@ -875,9 +1106,9 @@ class PreparedPLE:
+             )
+             for add_residual in (False, True):
+                 warmup_triton(
+-                    _ple_combine_output_5x512.fn,
++                    combine_kernel.fn,
+                     (
+-                        source.view(self.tokens, 10240),
++                        source.view(self.tokens, self.residual_width),
+                         scratch.convolved,
+                         scratch.value,
+                         sig_gate,
+@@ -902,10 +1133,11 @@ class PreparedPLE:
+         self._next_norm_gain = norm_gain
+         self._next_norm_eps = float(eps)
+         sig_gate = torch.empty((self.tokens, 4), dtype=torch.bfloat16, device=self.device)
++        combine_kernel = _ple_combine_output_4x512 if self.hidden_size == 2048 else _ple_combine_output_5x512
+         warmup_triton(
+-            _ple_combine_output_5x512.fn,
++            combine_kernel.fn,
+             (
+-                self.source.view(self.tokens, 10240),
++                self.source.view(self.tokens, self.residual_width),
+                 self.scratch.convolved,
+                 self.scratch.value,
+                 sig_gate,
+@@ -1017,10 +1249,11 @@ class PreparedPLE:
+         embedding = self.embedding_lookup(source, metadata)
+         key_raw = self.key_projection(embedding)
+         value = self.value_projection(embedding)
+-        src_flat = source.view(self.tokens, 10240)
++        src_flat = source.view(self.tokens, self.residual_width)
+         sig_gate = torch.empty((self.tokens, 4), dtype=torch.bfloat16, device=source.device)
+-        normalized = torch.empty((self.tokens, 10240), dtype=torch.bfloat16, device=source.device)
+-        torch.library.wrap_triton(_ple_gate_norm_5x512)[self._ple_grid](
++        normalized = torch.empty((self.tokens, self.residual_width), dtype=torch.bfloat16, device=source.device)
++        gate_kernel = _ple_gate_norm_4x512 if self.hidden_size == 2048 else _ple_gate_norm_5x512
++        torch.library.wrap_triton(gate_kernel)[self._ple_grid](
+             key_raw,
+             value,
+             src_flat,
+@@ -1036,16 +1269,17 @@ class PreparedPLE:
+             **self._gate_options,
+         )
+         convolved = self._run_convolve(normalized, metadata, partitions)
+-        out = torch.empty((self.tokens, 10240), dtype=torch.bfloat16, device=source.device)
++        out = torch.empty((self.tokens, self.residual_width), dtype=torch.bfloat16, device=source.device)
+         if emit_norm:
+-            next_norm = torch.empty((self.tokens, 10240), dtype=torch.bfloat16, device=source.device)
++            next_norm = torch.empty((self.tokens, self.residual_width), dtype=torch.bfloat16, device=source.device)
+             gain = self._next_norm_gain
+             norm_eps = self._next_norm_eps
+         else:
+             next_norm = torch.empty((1,), dtype=torch.bfloat16, device=source.device)
+             gain = self._w_conv
+             norm_eps = 0.0
+-        torch.library.wrap_triton(_ple_combine_output_5x512)[self._ple_grid](
++        combine_kernel = _ple_combine_output_4x512 if self.hidden_size == 2048 else _ple_combine_output_5x512
++        torch.library.wrap_triton(combine_kernel)[self._ple_grid](
+             src_flat,
+             convolved,
+             value,
+diff --git a/hyperflare_recipes/recipes/qwen38/recipe.py b/hyperflare_recipes/recipes/qwen38/recipe.py
+index a9988cf..e75dc30 100644
+--- a/hyperflare_recipes/recipes/qwen38/recipe.py
++++ b/hyperflare_recipes/recipes/qwen38/recipe.py
+@@ -353,7 +353,7 @@ QWEN4_35B_RECIPE = Recipe(
+     sampling_defaults=SamplingDefaults(
+         temperature=1., top_p=.95, top_k=20,
+         ranges={"temperature": SamplingRange(.7, 1.), "top_p": SamplingRange(.8, .95),
+-                "presence_penalty": SamplingRange(0., 2.)},
++                "top_k": SamplingRange(1, 20), "presence_penalty": SamplingRange(0., 2.)},
+     ),
+     checkpoints=(
+         Checkpoint(

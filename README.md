@@ -55,7 +55,7 @@ All numbers below come directly from raw JSON receipts in [`results/`](results/)
 1. **DFlash2 Hidden Tap + Causal Mask Fix (`hyperflare-recipes` PR #167):**
    - Captures `layers[i+1].attn_hc.mix_runtime(residual, normalized)` instead of 4-stream residual mean and enables `causal=True` in `DraftAttention`, lifting SM121 exact target-greedy acceptance length from ~4.0 to ~7.0 tokens/step and driving **+34.6% higher 4-prompt decode mean** (`74.0 → 99.6 tok/s`) and **+43.7% faster live coding** (`93.1 → 133.8 tok/s`).
 2. **SM120/SM121 `b12x` Kernel Upgrades (`flashinfer@01e963d0`):**
-   - **NVFP4 Tensor-Core direct decode MoE (`nvfp4_decode_tc`, PR #230)** raced via `--autotune-effort default` (drops `--force-moe-decode-a16` so decode uses native FP4 Tensor-Core PDL chain).
+   - **W4A16 decode MoE (`--force-moe-decode-a16` restored in `run.sh` on `01e963d0`):** `nvfp4_decode_tc` at `01e963d0` suffers from a sub-capacity (`m < plan_m`) OOB zeroing and scratch-overflow bug during DFlash2 speculative verification (`M = 5, 8, 10`), causing intermittent token/tool-call corruption and logit collapses even under greedy sampling (`top_k=1`). Fixed upstream in `local-inference-lab/flashinfer` PR #236 (`d7013292`); keep `--force-moe-decode-a16` until bumping `flashinfer` past `d7013292` (and `hyperflare-recipes` past PR #182 `37136329`).
    - **Parallel PDL scalar-GDN fused verify (PR #230)** across all 30 GDN layers (`25.0 → 15.6 µs/layer`, bit-exact).
    - **Low-SM GB10 MXFP8 large prefill `(128, 128) BK64` (PR #204)** + **4-warp FP8 QSA `QK^T` (PR #218)** + **calibrated per-layer `k_scale`/`v_scale`** loading for QSA FP8 KV cache.
 3. **In-Place FP8 → NVFP4 PLE Conversion ([`scripts/convert_ple_to_nvfp4.py`](scripts/convert_ple_to_nvfp4.py)):**
