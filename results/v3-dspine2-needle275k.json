@@ -1,0 +1,35 @@
+{
+  "tag": "v3-dspine2-needle275k",
+  "timestamp": "2026-12-28T10:34:18Z",
+  "gpu_start": {
+    "clock_gr_mhz": "2405",
+    "clock_sm_mhz": "2405",
+    "temp_c": "44",
+    "power_w": "11.60"
+  },
+  "mem_available_gib": 8.13,
+  "swap_used_mib": 855.66,
+  "results": {
+    "needle": {
+      "target_tokens": 218000,
+      "prompt_tokens": 275486,
+      "ttft_s": 45.2723,
+      "prefill_tok_s": 6085.1,
+      "hits": 3,
+      "matched": [
+        "COBALT-7491",
+        "AMBER-3829",
+        "418.75"
+      ],
+      "content": "**Extracted KEY ENTRY facts:**\n\n| # | Field | Value | Archive location |\n|---|-------|-------|------------------|\n| 1 | Orbital calibration code | **COBALT-7491** | `[KEY ENTRY 860]` |\n| 2 | Vault passphrase | **AMBER-3829** | `[KEY ENTRY 2868]` |\n| 3 | Beacon frequency | **418.75 MHz** | `[KEY ENTRY 4875]` |\n\n**Notes on the archive:**\n- The archive contains 5,736 records ([00000]\u2013[05735]), nearly all of which are identical boilerplate telemetry lines about LPDDR5X memory channels, page table st"
+    }
+  },
+  "gpu_end": {
+    "clock_gr_mhz": "2405",
+    "clock_sm_mhz": "2405",
+    "temp_c": "58",
+    "power_w": "28.55"
+  },
+  "mem_available_end_gib": 8.05,
+  "swap_used_end_mib": 855.64
+}

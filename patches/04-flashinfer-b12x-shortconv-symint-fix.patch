@@ -1,0 +1,18 @@
+diff --git a/flashinfer/experimental/b12x/sequence/short_conv/api.py b/flashinfer/experimental/b12x/sequence/short_conv/api.py
+index 7cf87f918..809178156 100644
+--- a/flashinfer/experimental/b12x/sequence/short_conv/api.py
++++ b/flashinfer/experimental/b12x/sequence/short_conv/api.py
+@@ -174,7 +174,12 @@ def _pipeline_fake(
+ ) -> None:
+     from ._preparation import validate_static_tensors
+ 
+-    plan = plan_from_handle(int(plan_handle))
++    if isinstance(plan_handle, torch.SymInt):
++        return
++    try:
++        plan = plan_from_handle(int(plan_handle))
++    except KeyError:
++        return
+     if not isinstance(plan, Plan):
+         raise TypeError(
+             f"sequence.short_conv requires a Plan, got {type(plan).__name__}"

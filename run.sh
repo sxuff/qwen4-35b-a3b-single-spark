@@ -1,28 +1,28 @@
 #!/usr/bin/env bash
-# Single-Spark (NVIDIA GB10 / SM121, 128 GiB unified memory) launcher for Qwen4-35B-A3B
+# Single-Spark (NVIDIA GB10 / SM121, 128 GiB unified memory) launcher for Qwen4-35B-A3B (v3 DSpine2-b8 / DFlash2)
 # Usage:
 #   ./run.sh serve   [extra flare run args...]   # Launch optimized OpenAI-compatible server
-#   ./run.sh export                              # Export Opt1 core from local checkpoints
-#   ./run.sh bench                               # Run full verification benchmark suite
+#   ./run.sh export                              # Export v3 DSpine2-b8 (or SPEC_METHOD=dflash2) core
+#   ./run.sh bench                               # Run full v3 verification + long-context sweep
 set -Eeuo pipefail
 
-ROOT="${QWEN4_OPT_ROOT:-$HOME/hillclimb/qwen4-35b-opt}"
+ROOT="${QWEN4_V3_ROOT:-$HOME/qwen4-v3-dspine2}"
+SPEC_METHOD="${SPEC_METHOD:-dspine2}"
+DRAFT_PROJ_QUANT="${DRAFT_PROJ_QUANT:-nvfp4_tail}"
 FLARE_BIN="${FLARE_BIN:-$ROOT/hyperflare/flare-cli/target/release/flare}"
-IGNITION_BIN="${IGNITION_BIN:-$ROOT/recipes/.venv/bin/ignition}"
-CORE_CONFIG="${CORE_CONFIG:-$ROOT/configs/qwen4.toml}"
+IGNITION_BIN="${IGNITION_BIN:-$ROOT/bin/ignition}"
+CORE_CONFIG="${CORE_CONFIG:-$ROOT/configs/qwen4-v3.toml}"
 MODEL_DIR="${MODEL_DIR:-$ROOT/models/Qwen4-35B-A3B-NVFP4}"
-DFLASH2_DIR="${DFLASH2_DIR:-$ROOT/models/Qwen4-35B-A3B-Dflash2}"
-ENTRY_FILE="${ENTRY_FILE:-$ROOT/configs/opt1-dflash2.entry}"
-TRUST_STORE="${TRUST_STORE:-$ROOT/configs/benchmark-trust.toml}"
+DSPINE2_DIR="${DSPINE2_DIR:-$ROOT/models/Qwen4-35B-A3B-DSpine2-b8}"
+ENTRY_FILE="${ENTRY_FILE:-$ROOT/configs/v31-dspine2-nvfp4tail.entry}"
+TRUST_STORE="${TRUST_STORE:-$ROOT/configs/trust.toml}"
 PUBLISHER_KEYS="${PUBLISHER_KEYS:-$ROOT/configs/development-publisher.json}"
 HOST="${HOST:-0.0.0.0}"
 PORT="${PORT:-8000}"
 
-# Proven Pareto-optimal Helios scheduler settings on GB10 (SM121)
+# Proven v3 Helios scheduler default on GB10 (SM121): slash multi-agent P50 TTFT by -10% to -21%
+# while preserving Dec 27 Helios's packed adaptive prefix allocation at batch=8.
 export FLARE_PREFILL_PRIORITY="${FLARE_PREFILL_PRIORITY:-16}"
-export FLARE_COLD_CHECKPOINT_PRIOR="${FLARE_COLD_CHECKPOINT_PRIOR:-1}"
-export FLARE_SPEC_WIDTH_BY_BATCH="${FLARE_SPEC_WIDTH_BY_BATCH:-8:3}"
-export FLARE_DFLASH2_PATH="$DFLASH2_DIR"
 
 # Wrap with systemd-run when memlock is capped (e.g. Tailscale/OpenSSH sessions) so b12x io_uring succeeds.
 maybe_systemd_run() {
@@ -30,10 +30,8 @@ maybe_systemd_run() {
   memlock="$(ulimit -l || echo 0)"
   if [ "$memlock" != "unlimited" ] && command -v systemd-run >/dev/null 2>&1; then
     exec systemd-run --user --pipe --wait --collect \
+      --property=LimitMEMLOCK=infinity \
       --setenv="FLARE_PREFILL_PRIORITY=$FLARE_PREFILL_PRIORITY" \
-      --setenv="FLARE_COLD_CHECKPOINT_PRIOR=$FLARE_COLD_CHECKPOINT_PRIOR" \
-      --setenv="FLARE_SPEC_WIDTH_BY_BATCH=$FLARE_SPEC_WIDTH_BY_BATCH" \
-      --setenv="FLARE_DFLASH2_PATH=$FLARE_DFLASH2_PATH" \
       "$@"
   else
     exec "$@"
@@ -45,15 +43,19 @@ shift || true
 
 case "$cmd" in
   export)
+    DRAFT_ARGS=()
+    if [ "$SPEC_METHOD" = "dspine2" ]; then
+      DRAFT_ARGS=(--draft-checkpoint "$DSPINE2_DIR")
+      if [ -n "$DRAFT_PROJ_QUANT" ] && [ "$DRAFT_PROJ_QUANT" != "none" ]; then
+        DRAFT_ARGS+=(--draft-projection-quantization "$DRAFT_PROJ_QUANT")
+      fi
+    fi
     maybe_systemd_run "$IGNITION_BIN" export "$MODEL_DIR" \
       --config "$CORE_CONFIG" \
-      --repo-id "local-inference-lab/Qwen4-35B-A3B-NVFP4" \
-      --gpus 0 \
-      --verbose \
-      --compile-workers 8 \
       --max-concurrency 8 \
       --image-concurrency 4 \
-      --speculative-method dflash2 \
+      --speculative-method "$SPEC_METHOD" \
+      "${DRAFT_ARGS[@]}" \
       --mtp-draft-tokens 7 \
       --speculative-token-capacity 64 \
       --force-moe-decode-a16 \
@@ -95,13 +97,9 @@ case "$cmd" in
 
   bench)
     CORE_ENTRY="${CORE_ENTRY:-$(cat "$ENTRY_FILE")}"
-    maybe_systemd_run python3 "$ROOT/scripts/run_arm_bench.py" \
-      --tag "qwen4-35b-verify-$(date +%Y%m%dT%H%M%S)" \
+    maybe_systemd_run python3 "$ROOT/scripts/run_v3_bench.py" \
+      --tag "v3-${SPEC_METHOD}-verify-$(date +%Y%m%dT%H%M%S)" \
       --entry "$CORE_ENTRY" \
-      --serve-flags "--mtp-draft-tokens 7 --mtp-adaptive-verification --embedding-table-storage ram --prefix-cache-memory 16G --scheduler-policy throughput" \
-      --env "FLARE_PREFILL_PRIORITY=$FLARE_PREFILL_PRIORITY" \
-      --env "FLARE_COLD_CHECKPOINT_PRIOR=$FLARE_COLD_CHECKPOINT_PRIOR" \
-      --env "FLARE_SPEC_WIDTH_BY_BATCH=$FLARE_SPEC_WIDTH_BY_BATCH" \
       "$@"
     ;;
 

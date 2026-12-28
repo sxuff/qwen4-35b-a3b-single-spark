@@ -1,0 +1,496 @@
+{
+  "dspine2": {
+    "label": "dspine2",
+    "entry": "/home/sxuf/.cache/flare/qwen4-v3-cache/models/Qwen4-35B-A3B-NVFP4/gb10-tp1-202612272331",
+    "decode": {
+      "code": {
+        "decode_tok_s_r1": 106.86,
+        "decode_tok_s_r2": 96.17,
+        "sha256_r1": "9172eee885b9c7a948e94806fe7b6068c6fedf262d3e2fd6656a37d869eb9248",
+        "sha256_r2": "d35075b8c700cf348e8130bed3e9cfe7b52f050c9d02d539a6037a8c08b75fcf",
+        "self_deterministic": false,
+        "ms_per_round": 29.15,
+        "acceptance": {
+          "generated_tokens": 400,
+          "draft_rounds": 128,
+          "verify_rounds": 128,
+          "mean_tokens_per_step": 3.117,
+          "mean_offered_drafts": 5.195,
+          "accepted_draft_tokens": 271,
+          "offered_draft_tokens": 665,
+          "accept_rate": 0.4075,
+          "per_depth": {
+            "d1": 0.7969,
+            "d2": 0.5276,
+            "d3": 0.3858,
+            "d4": 0.2381,
+            "d5": 0.1667,
+            "d6": 0.1186,
+            "d7": 0.125
+          }
+        }
+      },
+      "math": {
+        "decode_tok_s_r1": 145.32,
+        "decode_tok_s_r2": 130.34,
+        "sha256_r1": "6f43676131b062b6d5168e90bb3b155d2327dd937db0a717834810cb11b066f1",
+        "sha256_r2": "5a21b15fc984047529e5eb735e08ecd771d8eb08670900ef4603d448e31d8d13",
+        "self_deterministic": false,
+        "ms_per_round": 29.5,
+        "acceptance": {
+          "generated_tokens": 400,
+          "draft_rounds": 93,
+          "verify_rounds": 93,
+          "mean_tokens_per_step": 4.29,
+          "mean_offered_drafts": 6.667,
+          "accepted_draft_tokens": 306,
+          "offered_draft_tokens": 620,
+          "accept_rate": 0.4935,
+          "per_depth": {
+            "d1": 0.871,
+            "d2": 0.7033,
+            "d3": 0.5275,
+            "d4": 0.4157,
+            "d5": 0.3372,
+            "d6": 0.3023,
+            "d7": 0.25
+          }
+        }
+      },
+      "prose": {
+        "decode_tok_s_r1": 86.46,
+        "decode_tok_s_r2": 87.81,
+        "sha256_r1": "07b656bfa9c74a9e2966a44e03e7b1b06a5ce1538c2b35a1268232116d83eeba",
+        "sha256_r2": "35ccbf6330626aed9f2ec92bdf18a486b4ffd17b0483fbb6cee5e21c63e82ef4",
+        "self_deterministic": false,
+        "ms_per_round": 27.45,
+        "acceptance": {
+          "generated_tokens": 400,
+          "draft_rounds": 167,
+          "verify_rounds": 168,
+          "mean_tokens_per_step": 2.383,
+          "mean_offered_drafts": 3.946,
+          "accepted_draft_tokens": 231,
+          "offered_draft_tokens": 659,
+          "accept_rate": 0.3505,
+          "per_depth": {
+            "d1": 0.6826,
+            "d2": 0.4182,
+            "d3": 0.2121,
+            "d4": 0.1154,
+            "d5": 0.0845,
+            "d6": 0.1538,
+            "d7": 0.05
+          }
+        }
+      },
+      "structured": {
+        "decode_tok_s_r1": 106.52,
+        "decode_tok_s_r2": 120.05,
+        "sha256_r1": "150b572f8e47824b69afaed0cbd23c2bb05a97505c820848699b9f1f4bb1ab2f",
+        "sha256_r2": "dab3799b8a8a30d3efd885978c2f9aa466b41732303bb00def60842ac9539fd2",
+        "self_deterministic": false,
+        "ms_per_round": 29.47,
+        "acceptance": {
+          "generated_tokens": 400,
+          "draft_rounds": 126,
+          "verify_rounds": 127,
+          "mean_tokens_per_step": 3.159,
+          "mean_offered_drafts": 5.325,
+          "accepted_draft_tokens": 272,
+          "offered_draft_tokens": 671,
+          "accept_rate": 0.4054,
+          "per_depth": {
+            "d1": 0.8254,
+            "d2": 0.5317,
+            "d3": 0.368,
+            "d4": 0.2778,
+            "d5": 0.1889,
+            "d6": 0.1475,
+            "d7": 0.0755
+          }
+        }
+      }
+    },
+    "longctx": {
+      "1024": {
+        "prompt_tokens": 1335,
+        "completion_tokens": 256,
+        "prefill_tok_s": 4618.9,
+        "decode_tok_s": 91.25,
+        "sha256": "9b17cb80b0f7d2b566db198488744418917ad0d34ede52a0c9b5fb2d273085f7",
+        "ms_per_round": 28.49,
+        "acceptance": {
+          "generated_tokens": 256,
+          "draft_rounds": 97,
+          "verify_rounds": 98,
+          "mean_tokens_per_step": 2.619,
+          "mean_offered_drafts": 4.814,
+          "accepted_draft_tokens": 157,
+          "offered_draft_tokens": 467,
+          "accept_rate": 0.3362,
+          "per_depth": {
+            "d1": 0.7216,
+            "d2": 0.4124,
+            "d3": 0.2708,
+            "d4": 0.1842,
+            "d5": 0.0847,
+            "d6": 0.0476,
+            "d7": 0.0476
+          }
+        }
+      },
+      "16384": {
+        "prompt_tokens": 20776,
+        "completion_tokens": 256,
+        "prefill_tok_s": 6932.5,
+        "decode_tok_s": 96.5,
+        "sha256": "35c41d7e6152d1e6ef4f667a39543aafab4ea259caa9a297aaa00e40ff377f4a",
+        "ms_per_round": 29.01,
+        "acceptance": {
+          "generated_tokens": 256,
+          "draft_rounds": 90,
+          "verify_rounds": 91,
+          "mean_tokens_per_step": 2.822,
+          "mean_offered_drafts": 5.0,
+          "accepted_draft_tokens": 164,
+          "offered_draft_tokens": 450,
+          "accept_rate": 0.3644,
+          "per_depth": {
+            "d1": 0.7,
+            "d2": 0.5393,
+            "d3": 0.3483,
+            "d4": 0.1705,
+            "d5": 0.1,
+            "d6": 0.0714,
+            "d7": 0.0385
+          }
+        }
+      },
+      "65536": {
+        "prompt_tokens": 82840,
+        "completion_tokens": 256,
+        "prefill_tok_s": 6799.0,
+        "decode_tok_s": 109.3,
+        "sha256": "d26c0625dab3c495bc9ca162665d60956c068f21b9a6d7bd89f6300a63c09f97",
+        "ms_per_round": 32.33,
+        "acceptance": {
+          "generated_tokens": 256,
+          "draft_rounds": 72,
+          "verify_rounds": 72,
+          "mean_tokens_per_step": 3.542,
+          "mean_offered_drafts": 6.736,
+          "accepted_draft_tokens": 183,
+          "offered_draft_tokens": 485,
+          "accept_rate": 0.3773,
+          "per_depth": {
+            "d1": 0.8194,
+            "d2": 0.5634,
+            "d3": 0.4143,
+            "d4": 0.3043,
+            "d5": 0.2319,
+            "d6": 0.1471,
+            "d7": 0.1212
+          }
+        }
+      },
+      "131072": {
+        "prompt_tokens": 165641,
+        "completion_tokens": 256,
+        "prefill_tok_s": 6581.0,
+        "decode_tok_s": 96.46,
+        "sha256": "7888f34e5e8ca4ff7106cdb4def361837491b91f565d0a3733d9a0bc067d0477",
+        "ms_per_round": 29.65,
+        "acceptance": {
+          "generated_tokens": 256,
+          "draft_rounds": 88,
+          "verify_rounds": 89,
+          "mean_tokens_per_step": 2.886,
+          "mean_offered_drafts": 4.068,
+          "accepted_draft_tokens": 166,
+          "offered_draft_tokens": 358,
+          "accept_rate": 0.4637,
+          "per_depth": {
+            "d1": 0.7955,
+            "d2": 0.5341,
+            "d3": 0.3176,
+            "d4": 0.3333,
+            "d5": 0.2222,
+            "d6": 0.16,
+            "d7": 0.1667
+          }
+        }
+      }
+    },
+    "boot_s": 17.02,
+    "decode_mean_r2_tok_s": 108.59,
+    "decode_overall_acceptance": {
+      "generated_tokens": 3200,
+      "draft_rounds": 1034,
+      "verify_rounds": 1040,
+      "mean_tokens_per_step": 3.081,
+      "mean_offered_drafts": 5.114,
+      "accepted_draft_tokens": 2152,
+      "offered_draft_tokens": 5288,
+      "accept_rate": 0.407,
+      "per_depth": {
+        "d1": 0.7515,
+        "d2": 0.5117,
+        "d3": 0.3495,
+        "d4": 0.273,
+        "d5": 0.2215,
+        "d6": 0.2075,
+        "d7": 0.1494
+      }
+    },
+    "decode_ms_per_round": 28.75
+  },
+  "dflash2": {
+    "label": "dflash2",
+    "entry": "/home/sxuf/.cache/flare/qwen4-v3-cache/models/Qwen4-35B-A3B-NVFP4/gb10-tp1-202612281020",
+    "decode": {
+      "code": {
+        "decode_tok_s_r1": 105.26,
+        "decode_tok_s_r2": 96.74,
+        "sha256_r1": "caba1f05e92bfd975d7133f22ee02db593a74562947642b62f7fb0f58df5193c",
+        "sha256_r2": "138c6410ae66e3687a067bef020d211c0204f315fc14fce828dc3377b3584b22",
+        "self_deterministic": false,
+        "ms_per_round": 25.24,
+        "acceptance": {
+          "generated_tokens": 400,
+          "draft_rounds": 148,
+          "verify_rounds": 150,
+          "mean_tokens_per_step": 2.682,
+          "mean_offered_drafts": 4.608,
+          "accepted_draft_tokens": 249,
+          "offered_draft_tokens": 682,
+          "accept_rate": 0.3651,
+          "per_depth": {
+            "d1": 0.7703,
+            "d2": 0.4392,
+            "d3": 0.2585,
+            "d4": 0.1353,
+            "d5": 0.129,
+            "d6": 0.1304,
+            "d7": 0.1429
+          }
+        }
+      },
+      "math": {
+        "decode_tok_s_r1": 131.47,
+        "decode_tok_s_r2": 155.45,
+        "sha256_r1": "a9252138dfdbde4c5a0297f6e14e2b729c36c83aede7fb03cc524ff8c5f2a60a",
+        "sha256_r2": "e88ab8146af9c919638ca07886ae215e094b3fc7b8abe6d2e22e9b87ce1f2791",
+        "self_deterministic": false,
+        "ms_per_round": 25.91,
+        "acceptance": {
+          "generated_tokens": 400,
+          "draft_rounds": 117,
+          "verify_rounds": 117,
+          "mean_tokens_per_step": 3.41,
+          "mean_offered_drafts": 5.726,
+          "accepted_draft_tokens": 282,
+          "offered_draft_tokens": 670,
+          "accept_rate": 0.4209,
+          "per_depth": {
+            "d1": 0.7521,
+            "d2": 0.5641,
+            "d3": 0.3932,
+            "d4": 0.3333,
+            "d5": 0.2366,
+            "d6": 0.2364,
+            "d7": 0.1481
+          }
+        }
+      },
+      "prose": {
+        "decode_tok_s_r1": 87.44,
+        "decode_tok_s_r2": 99.66,
+        "sha256_r1": "71c97eb68eef9c4043c4ec831b272eadc595b008ee6f5c6ad41dcc0d6c5755d5",
+        "sha256_r2": "de35f98834ed0580fcb15e73efd8f81cf773a2389c243fa7e20bbd51342a0e6e",
+        "self_deterministic": false,
+        "ms_per_round": 23.5,
+        "acceptance": {
+          "generated_tokens": 400,
+          "draft_rounds": 194,
+          "verify_rounds": 194,
+          "mean_tokens_per_step": 2.057,
+          "mean_offered_drafts": 2.753,
+          "accepted_draft_tokens": 205,
+          "offered_draft_tokens": 534,
+          "accept_rate": 0.3839,
+          "per_depth": {
+            "d1": 0.5928,
+            "d2": 0.3575,
+            "d3": 0.1404,
+            "d4": 0.1515,
+            "d5": 0.1905,
+            "d6": 0.1429,
+            "d7": 0.0667
+          }
+        }
+      },
+      "structured": {
+        "decode_tok_s_r1": 133.07,
+        "decode_tok_s_r2": 110.78,
+        "sha256_r1": "509e3b5a7e562a0a42692dceb252e3c18ef516852a3f006b521e30f9b32e405f",
+        "sha256_r2": "272b50506b74b01f3e787cf60aa4ea4c21baff85075a3a0595241a04161e07e4",
+        "self_deterministic": false,
+        "ms_per_round": 26.74,
+        "acceptance": {
+          "generated_tokens": 400,
+          "draft_rounds": 111,
+          "verify_rounds": 112,
+          "mean_tokens_per_step": 3.586,
+          "mean_offered_drafts": 5.685,
+          "accepted_draft_tokens": 287,
+          "offered_draft_tokens": 631,
+          "accept_rate": 0.4548,
+          "per_depth": {
+            "d1": 0.7658,
+            "d2": 0.4865,
+            "d3": 0.422,
+            "d4": 0.3611,
+            "d5": 0.3529,
+            "d6": 0.3095,
+            "d7": 0.3043
+          }
+        }
+      }
+    },
+    "longctx": {
+      "1024": {
+        "prompt_tokens": 1335,
+        "completion_tokens": 256,
+        "prefill_tok_s": 4640.8,
+        "decode_tok_s": 109.84,
+        "sha256": "f53c8666467854b562a127aa350bd735fa19fcb243a982e75c31005d90f8de68",
+        "ms_per_round": 25.76,
+        "acceptance": {
+          "generated_tokens": 256,
+          "draft_rounds": 89,
+          "verify_rounds": 90,
+          "mean_tokens_per_step": 2.854,
+          "mean_offered_drafts": 4.551,
+          "accepted_draft_tokens": 165,
+          "offered_draft_tokens": 405,
+          "accept_rate": 0.4074,
+          "per_depth": {
+            "d1": 0.7191,
+            "d2": 0.4773,
+            "d3": 0.3523,
+            "d4": 0.2537,
+            "d5": 0.1786,
+            "d6": 0.1429,
+            "d7": 0.1176
+          }
+        }
+      },
+      "16384": {
+        "prompt_tokens": 20776,
+        "completion_tokens": 256,
+        "prefill_tok_s": 7162.6,
+        "decode_tok_s": 101.46,
+        "sha256": "6510996ff5ffc423e94d7fe13a2e381b7ba708950a980182b80c8f63fdb63181",
+        "ms_per_round": 26.15,
+        "acceptance": {
+          "generated_tokens": 256,
+          "draft_rounds": 95,
+          "verify_rounds": 96,
+          "mean_tokens_per_step": 2.674,
+          "mean_offered_drafts": 4.726,
+          "accepted_draft_tokens": 159,
+          "offered_draft_tokens": 449,
+          "accept_rate": 0.3541,
+          "per_depth": {
+            "d1": 0.6632,
+            "d2": 0.4526,
+            "d3": 0.2979,
+            "d4": 0.2118,
+            "d5": 0.1429,
+            "d6": 0.0476,
+            "d7": 0.0
+          }
+        }
+      },
+      "65536": {
+        "prompt_tokens": 82840,
+        "completion_tokens": 256,
+        "prefill_tok_s": 7072.8,
+        "decode_tok_s": 101.04,
+        "sha256": "3aaaf42bc986bd2bf18fb6bd9d75ef3cc121f9bf62263df5813477dd9fc06091",
+        "ms_per_round": 27.38,
+        "acceptance": {
+          "generated_tokens": 256,
+          "draft_rounds": 91,
+          "verify_rounds": 92,
+          "mean_tokens_per_step": 2.791,
+          "mean_offered_drafts": 5.473,
+          "accepted_draft_tokens": 163,
+          "offered_draft_tokens": 498,
+          "accept_rate": 0.3273,
+          "per_depth": {
+            "d1": 0.7363,
+            "d2": 0.4667,
+            "d3": 0.2556,
+            "d4": 0.2022,
+            "d5": 0.1014,
+            "d6": 0.0909,
+            "d7": 0.0
+          }
+        }
+      },
+      "131072": {
+        "prompt_tokens": 165641,
+        "completion_tokens": 256,
+        "prefill_tok_s": 6889.2,
+        "decode_tok_s": 91.72,
+        "sha256": "d2ab96a8725d49efb790f6040ac1d587e9a539f6f1edf6beac745eb516967d8f",
+        "ms_per_round": 26.93,
+        "acceptance": {
+          "generated_tokens": 256,
+          "draft_rounds": 103,
+          "verify_rounds": 103,
+          "mean_tokens_per_step": 2.476,
+          "mean_offered_drafts": 4.33,
+          "accepted_draft_tokens": 152,
+          "offered_draft_tokens": 446,
+          "accept_rate": 0.3408,
+          "per_depth": {
+            "d1": 0.6699,
+            "d2": 0.4314,
+            "d3": 0.2574,
+            "d4": 0.1231,
+            "d5": 0.0833,
+            "d6": 0.0,
+            "d7": 0.0
+          }
+        }
+      }
+    },
+    "boot_s": 17.02,
+    "decode_mean_r2_tok_s": 115.66,
+    "decode_overall_acceptance": {
+      "generated_tokens": 3200,
+      "draft_rounds": 1136,
+      "verify_rounds": 1143,
+      "mean_tokens_per_step": 2.804,
+      "mean_offered_drafts": 4.435,
+      "accepted_draft_tokens": 2049,
+      "offered_draft_tokens": 5038,
+      "accept_rate": 0.4067,
+      "per_depth": {
+        "d1": 0.7069,
+        "d2": 0.4647,
+        "d3": 0.309,
+        "d4": 0.2572,
+        "d5": 0.2389,
+        "d6": 0.2235,
+        "d7": 0.1414
+      }
+    },
+    "decode_ms_per_round": 25.07
+  },
+  "exact_matches": 0,
+  "total_checks": 8
+}

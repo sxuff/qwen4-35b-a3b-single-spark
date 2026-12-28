@@ -1,0 +1,2 @@
+[paths]
+core_cache = "~/.cache/flare/qwen4-v3-cache"
